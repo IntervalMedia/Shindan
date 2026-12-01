@@ -21,6 +21,20 @@ export function Recordings({ t, lang }: Props) {
   const [rec, setRec] = useState<LoadedRecording | null>(null);
   const [view, setView] = useState<[number, number]>([0, 1]);
   const [error, setError] = useState<UiError | null>(null);
+  const [bundle, setBundle] = useState<string | null>(null);
+  const [packing, setPacking] = useState(false);
+
+  const pack = async () => {
+    setPacking(true);
+    setError(null);
+    try {
+      setBundle(await backend.exportBundle());
+    } catch (e) {
+      setError(asUiError(e));
+    } finally {
+      setPacking(false);
+    }
+  };
 
   useEffect(() => {
     backend.listRecordings().then(setList, (e) => setError(asUiError(e)));
@@ -54,6 +68,20 @@ export function Recordings({ t, lang }: Props) {
           <button className="link" onClick={() => backend.openFolder("logs")}>
             {t.recordings.openLogs}
           </button>
+        </div>
+        <div className="bundle">
+          <button className="secondary" onClick={pack} disabled={packing}>
+            {t.recordings.bundle}
+          </button>
+          <p className="fine">{t.recordings.bundleHint}</p>
+          {bundle && (
+            <p className="fine">
+              ✓ {bundle}{" "}
+              <button className="link" onClick={() => backend.openFolder("bundles")}>
+                {t.recordings.openFolder}
+              </button>
+            </p>
+          )}
         </div>
         {list.length === 0 ? (
           <p className="empty">{t.recordings.empty}</p>

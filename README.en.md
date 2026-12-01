@@ -68,7 +68,9 @@ is made up).
 
 `Documents\Shindan\`:
 - `Recordings\` — recordings (`2026-12-01 12-00-00.shrec`);
-- `Exchange logs\` — exchange logs, if turned on under Advanced.
+- `Exchange logs\` — exchange logs, if turned on under Advanced;
+- `Program log.txt` — the program log: connections, errors, recordings, crashes, with times;
+- `For the developer\` — archives made with Recordings → Pack files for the developer.
 
 ## Safety
 
@@ -87,7 +89,7 @@ is made up).
 | No COM ports | Replug the cable, press Refresh. If that does not help — install the FTDI VCP driver |
 | The cable is marked "counterfeit chip disabled by the driver" | This cable will not work: use another cable or an older FTDI driver |
 | "The ECU does not answer" | Ignition on? Cable fully in? Check the Latency Timer. Under Advanced, try another protocol or "Byte 00 at 360 baud" |
-| Any other link error | Turn on the exchange log under Advanced, try again and attach the file to an [issue](https://github.com/ivan-zhuravlev/Shindan/issues) |
+| Any other link error or a crash | Turn on the exchange log under Advanced and try again. Then Recordings → Pack files for the developer, and attach the zip to an [issue](https://github.com/ivan-zhuravlev/Shindan/issues) |
 
 ## Where the data comes from
 

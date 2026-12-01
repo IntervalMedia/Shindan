@@ -834,6 +834,17 @@ tr.unsupported td:first-child {
   color: var(--main);
 }
 
+.bundle {
+  margin: 12px 0 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bundle .secondary {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
 .rec-list ul {
   list-style: none;
   margin: 12px 0 0;

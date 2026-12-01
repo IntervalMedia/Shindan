@@ -201,6 +201,8 @@ export const mockBackend: Backend = {
   ],
   loadRecording: async () => recording(),
   openFolder: async () => {},
+  exportBundle: async () => "Shindan 0.1.0 2026-12-01 12-00.zip",
+  appLog: async () => {},
   onProgress: (f) => {
     listeners.progress.add(f);
     return () => listeners.progress.delete(f);

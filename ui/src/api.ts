@@ -145,7 +145,11 @@ export interface Backend {
   addMark(text: string): Promise<number>;
   listRecordings(): Promise<RecordingInfo[]>;
   loadRecording(file: string): Promise<LoadedRecording>;
-  openFolder(which: "recordings" | "logs"): Promise<void>;
+  openFolder(which: "recordings" | "logs" | "bundles"): Promise<void>;
+  /// Packs all the app's files into one zip for the developer; returns its name.
+  exportBundle(): Promise<string>;
+  /// A line for the program log.
+  appLog(line: string): Promise<void>;
   onProgress(f: (p: Progress) => void): () => void;
   onSample(f: (s: Sample) => void): () => void;
   onLiveEnded(f: (e: { error: UiError | null; file: string | null }) => void): () => void;
@@ -175,6 +179,8 @@ const tauriBackend: Backend = {
   listRecordings: () => invoke("list_recordings"),
   loadRecording: (file) => invoke("load_recording", { file }),
   openFolder: (which) => invoke("open_folder", { which }),
+  exportBundle: () => invoke("export_bundle"),
+  appLog: (line) => invoke("app_log", { line }),
   onProgress: (f) => sub("progress", f),
   onSample: (f) => sub("sample", f),
   onLiveEnded: (f) => sub("live-ended", f),

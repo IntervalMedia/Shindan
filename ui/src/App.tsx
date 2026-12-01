@@ -30,6 +30,25 @@ export function App() {
   const [selected, setSelected] = useState<string[]>([]);
   const [, setTick] = useState(0);
 
+  // Script errors go to the program log, so a problem at the car can be traced afterwards.
+  useEffect(() => {
+    if (!inTauri) return;
+    const log = (text: string) => void backend.appLog(text).catch(() => undefined);
+    const onError = (e: ErrorEvent) => log(`script error: ${e.message} at ${e.filename}:${e.lineno}`);
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const r = e.reason as { kind?: unknown; message?: unknown } | undefined;
+      // Backend errors are already in the log.
+      if (r && typeof r === "object" && "kind" in r) return;
+      log(`unhandled: ${String(r instanceof Error ? r.message : r)}`);
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
+
   const latest = useRef<Record<string, number>>({});
   const history = useRef(new Map<string, Series>());
   const now = useRef(0);

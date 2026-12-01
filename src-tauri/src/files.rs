@@ -13,6 +13,7 @@ use crate::session::{ui_error, CmdResult};
 
 pub const RECORDINGS_DIR: &str = "Recordings";
 pub const LOGS_DIR: &str = "Exchange logs";
+pub const BUNDLES_DIR: &str = "For the developer";
 
 /// `Documents\Shindan\<sub>`, created if missing.
 pub fn app_dir(app: &AppHandle, sub: &str) -> CmdResult<PathBuf> {
@@ -112,9 +113,76 @@ pub async fn load_recording(app: AppHandle, file: String) -> CmdResult<Loaded> {
 
 #[tauri::command]
 pub async fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
-    let sub = if which == "logs" { LOGS_DIR } else { RECORDINGS_DIR };
+    let sub = match which.as_str() {
+        "logs" => LOGS_DIR,
+        "bundles" => BUNDLES_DIR,
+        "" => "",
+        _ => RECORDINGS_DIR,
+    };
     let dir = app_dir(&app, sub)?;
     app.opener()
         .open_path(dir.to_string_lossy(), None::<&str>)
         .map_err(|e| ui_error("files", e.to_string()))
+}
+
+/// Packs everything the app keeps (recordings, exchange logs, the program log) plus `info.txt` into
+/// one zip in `For the developer\`, for the user to send. Nothing leaves the computer by itself.
+#[tauri::command]
+pub async fn export_bundle(app: AppHandle) -> CmdResult<String> {
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+
+    let err = |e: &dyn std::fmt::Display| ui_error("files", e.to_string());
+    let base = app_dir(&app, "")?;
+    let name = format!(
+        "Shindan {} {}.zip",
+        env!("CARGO_PKG_VERSION"),
+        chrono::Local::now().format("%Y-%m-%d %H-%M")
+    );
+    let path = app_dir(&app, BUNDLES_DIR)?.join(&name);
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).map_err(|e| err(&e))?);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    zip.start_file("info.txt", opts).map_err(|e| err(&e))?;
+    let info = format!(
+        "Shindan {}\r\nOS: {} {}\r\nPacked: {}\r\nFolder: {}\r\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        base.display()
+    );
+    zip.write_all(info.as_bytes()).map_err(|e| err(&e))?;
+
+    let mut files = Vec::new();
+    collect(&base, &base, &mut files);
+    let count = files.len();
+    for (file, inside) in files {
+        let Ok(bytes) = fs::read(&file) else { continue };
+        zip.start_file(inside, opts).map_err(|e| err(&e))?;
+        zip.write_all(&bytes).map_err(|e| err(&e))?;
+    }
+    zip.finish().map_err(|e| err(&e))?;
+    crate::applog::write(&format!("developer bundle: {name} ({count} files)"));
+    Ok(name)
+}
+
+/// Every file under `dir`, with its path inside the zip; earlier bundles are left out.
+fn collect(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path != root.join(BUNDLES_DIR) {
+                collect(root, &path, out);
+            }
+        } else if let Ok(rel) = path.strip_prefix(root) {
+            let inside = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push((path, inside));
+        }
+    }
 }

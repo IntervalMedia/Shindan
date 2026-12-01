@@ -14,7 +14,7 @@
   а при каждой сборке автоматическая проверка (`scripts/no-network.mjs`) убеждается, что в коде нет
   сетевых вызовов. О вас и о машине никуда ничего не уходит. О новых версиях можно узнавать на GitHub:
   **Watch → Custom → Releases**.
-- **Данные.** Записи и журналы обмена хранятся только у вас: `Документы\Shindan\`.
+- **Данные.** Записи, журналы обмена и журнал программы хранятся только у вас: `Документы\Shindan\`.
   Телеметрии и аналитики нет.
 
 ### Как убедиться, что файл настоящий
@@ -65,7 +65,7 @@ GitHub Actions из кода этого репозитория.
   every build runs a check (`scripts/no-network.mjs`) that the code has no network calls. Nothing
   about you or the car leaves your computer. To hear about new versions, use **Watch → Custom →
   Releases** on GitHub.
-- **Data.** Recordings and exchange logs stay on your computer: `Documents\Shindan\`. No
+- **Data.** Recordings, exchange logs and the program log stay on your computer: `Documents\Shindan\`. No
   telemetry, no analytics.
 
 ### How to check the download
@@ -109,7 +109,7 @@ do not post details in Issues until it is fixed.
 - **通信なし。** インターネットには一切接続しません。ウィンドウは外部アドレスを読み込めず、ビルドごとに
   コードにネットワーク呼び出しがないことを自動で確認しています（`scripts/no-network.mjs`）。新しい
   バージョンは GitHub の **Watch → Custom → Releases** で通知を受け取れます。
-- **データ。** 記録はすべて `ドキュメント\Shindan\` に保存され、外部へ送られません。
+- **データ。** 記録・通信ログ・プログラムログはすべて `ドキュメント\Shindan\` に保存され、外部へ送られません。
 - **ダウンロードの確認。** [Releases](https://github.com/ivan-zhuravlev/Shindan/releases)
   からのみ入手してください。各リリースに記載の SHA-256 を PowerShell の
   `Get-FileHash ".\Shindan.0.1.0.exe" -Algorithm SHA256` で照合できます。GitHub CLI があれば

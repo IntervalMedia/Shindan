@@ -19,6 +19,7 @@ use obd::{Client, Ecu, O2Layout};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::applog;
 use crate::files::{self, LOGS_DIR, RECORDINGS_DIR};
 use crate::links::{DemoLink, SerialLink};
 
@@ -239,9 +240,13 @@ pub async fn connect(
         None => vec![Protocol::Kwp2000Fast, Protocol::Kwp2000Slow, Protocol::Iso9141],
     };
     let wake = Wake::from_id(&options.wake).unwrap_or(Wake::Break);
-    let (link, trace_file) = open_link(&app, &source, options.trace)?;
+    let attempt = format!("{source}, protocol {}, wake-up {}", options.protocol, wake.id());
+    applog::write(&format!("connect: {attempt}"));
+    let (link, trace_file) = open_link(&app, &source, options.trace).inspect_err(|e| {
+        applog::write(&format!("connect failed: {}", e.message));
+    })?;
     let app2 = app.clone();
-    let (client, info) = tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let progress = |stage| {
             let _ = app2.emit("progress", Progress { stage });
         };
@@ -307,7 +312,29 @@ pub async fn connect(
         Ok::<_, UiError>((client, info))
     })
     .await
-    .map_err(|e| ui_error("internal", e.to_string()))??;
+    .map_err(|e| ui_error("internal", e.to_string()))
+    .and_then(|r| r);
+    let (client, info) = match result {
+        Ok(ok) => ok,
+        Err(e) => {
+            // The error says what each wake-up attempt heard (K-10): keep it for later.
+            applog::write(&format!("connect failed ({attempt}): {}", e.message));
+            return Err(e);
+        }
+    };
+    applog::write(&format!(
+        "connected: {}, key bytes {}, echo {}, ECU {}, {} values, VIN {}{}",
+        info.protocol,
+        info.key_bytes,
+        if info.echo { "yes" } else { "no" },
+        info.ecu.map_or("?".into(), |a| format!("{a:02X}")),
+        info.params.len(),
+        info.vin.as_deref().unwrap_or("—"),
+        info.trace_file
+            .as_deref()
+            .map(|f| format!(", exchange log {f}"))
+            .unwrap_or_default(),
+    ));
 
     let (tx, rx) = mpsc::channel();
     let ctx = Context {
@@ -315,7 +342,10 @@ pub async fn connect(
         info: info.clone(),
         layout: recording::layout_of(info.o2_layout),
     };
-    let join = std::thread::spawn(move || run(client, rx, ctx));
+    let join = std::thread::Builder::new()
+        .name("k-line".into())
+        .spawn(move || run(client, rx, ctx))
+        .map_err(|e| ui_error("internal", e.to_string()))?;
     *state
         .worker
         .lock()
@@ -551,11 +581,30 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
         };
         match cmd {
             Some(Cmd::Close(reply)) => {
-                let _ = reply.send(live.take().and_then(Live::finish));
+                let file = live.take().and_then(Live::finish);
+                log_finished(&file);
+                applog::write("disconnected");
+                let _ = reply.send(file);
                 break;
             }
             Some(Cmd::ReadCodes(reply)) => {
                 let result = read_all_codes(&mut client, ctx.layout);
+                match &result {
+                    Ok(c) => applog::write(&format!(
+                        "codes: {}",
+                        c.ecus
+                            .iter()
+                            .map(|e| format!(
+                                "ECU {}: stored [{}], pending [{}]",
+                                e.address.map_or("?".into(), |a| format!("{a:02X}")),
+                                e.stored.join(" "),
+                                e.pending.join(" ")
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    )),
+                    Err(e) => applog::write(&format!("codes failed: {}", e.message)),
+                }
                 if let (Ok(codes), Some(l)) = (&result, live.as_mut()) {
                     let t = l.t();
                     if let Some(r) = l.recorder.as_mut() {
@@ -578,6 +627,7 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                     match open_recorder(&ctx, &pids) {
                         Ok(r) => Some(r),
                         Err(e) => {
+                            applog::write(&format!("recording failed: {}", e.message));
                             let _ = reply.send(Err(e));
                             continue;
                         }
@@ -586,6 +636,13 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                     None
                 };
                 let file = recorder.as_ref().map(|r| r.file.clone());
+                applog::write(&format!(
+                    "live data: {} PIDs{}",
+                    pids.len(),
+                    file.as_deref()
+                        .map(|f| format!(", recording {f}"))
+                        .unwrap_or_default()
+                ));
                 live = Some(Live {
                     pids,
                     next: 0,
@@ -596,7 +653,9 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 let _ = reply.send(Ok(file));
             }
             Some(Cmd::StopLive(reply)) => {
-                let _ = reply.send(live.take().and_then(Live::finish));
+                let file = live.take().and_then(Live::finish);
+                log_finished(&file);
+                let _ = reply.send(file);
                 quiet_since = Instant::now();
             }
             Some(Cmd::Mark(text, reply)) => {
@@ -648,8 +707,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 }
                 Err(e) => {
                     l.errors += 1;
+                    applog::write(&format!("live data: PID {pid:02X}: {e}"));
                     if l.errors >= MAX_ERRORS {
                         let file = live.take().and_then(Live::finish);
+                        applog::write("live data stopped after repeated errors");
+                        log_finished(&file);
                         let _ = ctx.app.emit(
                             "live-ended",
                             EndedEvent {
@@ -669,9 +731,17 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
             }
             quiet_since = Instant::now();
             if keep_alive_misses >= 2 {
+                applog::write("connection lost: no answer to keep-alive");
                 let _ = ctx.app.emit("connection-lost", ());
                 break;
             }
         }
+    }
+}
+
+fn log_finished(file: &Option<String>) {
+    match file {
+        Some(f) => applog::write(&format!("live data stopped, recording saved: {f}")),
+        None => applog::write("live data stopped"),
     }
 }

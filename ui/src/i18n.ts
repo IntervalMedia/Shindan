@@ -205,6 +205,9 @@ const ru = {
     hint: "Колесо мыши — масштаб, перетаскивание — сдвиг, двойной щелчок — вся запись.",
     skipped: "непрочитанных строк",
     pending: "ожидающий",
+    bundle: "Собрать архив для разработчика",
+    bundleHint:
+      "Записи, журналы обмена и журнал программы — в один zip в папке «For the developer». В интернет ничего не отправляется: файл можно приложить к сообщению об ошибке.",
   },
   units: { rpm: "об/мин", "km/h": "км/ч", "g/s": "г/с", kPa: "кПа", s: "с", km: "км", V: "В" } as Record<string, string>,
 };
@@ -411,6 +414,9 @@ const en: Dict = {
     hint: "Mouse wheel — zoom, drag — pan, double-click — whole recording.",
     skipped: "unreadable lines",
     pending: "pending",
+    bundle: "Pack files for the developer",
+    bundleHint:
+      "Recordings, exchange logs and the program log in one zip in the \"For the developer\" folder. Nothing is sent anywhere: attach the file to a bug report yourself.",
   },
   units: {},
 };
