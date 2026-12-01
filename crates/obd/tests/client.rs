@@ -51,7 +51,11 @@ fn wrong_wake_up_timing_is_not_answered() {
         ..Timing::default()
     };
     let r = Client::connect(SimEcu::demo(), &[Protocol::Kwp2000Fast], Wake::Break, timing);
-    assert!(matches!(r, Err(Error::NoAnswer)), "{:?}", r.err());
+    match r {
+        // The cable still echoed: the report says so, which points at the wake-up, not the wiring.
+        Err(Error::NoAnswer(heard)) => assert_eq!(heard, vec!["fast init: only the cable's echo came back"]),
+        other => panic!("{:?}", other.err()),
+    }
 }
 
 #[test]
@@ -92,7 +96,16 @@ fn silent_ecu_is_no_answer() {
     let mut sim = SimEcu::demo();
     sim.faults.silent = true;
     let r = Client::connect(sim, &ALL, Wake::Break, Timing::default());
-    assert!(matches!(r, Err(Error::NoAnswer)), "{:?}", r.err());
+    match r {
+        Err(Error::NoAnswer(heard)) => assert_eq!(
+            heard,
+            vec![
+                "fast init: only the cable's echo came back",
+                "5-baud init: no sync byte after the address"
+            ]
+        ),
+        other => panic!("{:?}", other.err()),
+    }
 }
 
 #[test]
@@ -260,4 +273,20 @@ fn several_codes_over_kwp() {
     };
     let mut client = connect(cfg, Wake::ZeroByte);
     assert_eq!(client.dtcs(false).expect("codes")[&Some(0x10)].len(), 4);
+}
+
+#[test]
+fn no_echo_and_no_answer_points_at_the_cable() {
+    let mut sim = SimEcu::new(SimConfig {
+        echo: false,
+        ..SimConfig::demo()
+    });
+    sim.faults.silent = true;
+    match Client::connect(sim, &[Protocol::Kwp2000Fast], Wake::Break, Timing::default()) {
+        Err(e @ Error::NoAnswer(_)) => {
+            assert_eq!(e.kind(), "no-answer");
+            assert!(e.to_string().contains("not even the cable's echo"), "{e}");
+        }
+        other => panic!("{:?}", other.err()),
+    }
 }

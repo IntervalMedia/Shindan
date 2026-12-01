@@ -138,6 +138,7 @@ const ru = {
     hint: "Параметры опрашиваются по очереди, примерно 8–10 запросов в секунду на всех. Меньше параметров — чаще обновление.",
     saved: "Запись сохранена",
     stopped: "Живые данные остановлены",
+    markPlaced: (text: string, at: string) => `метка «${text}» — ${at}`,
   },
 
   fuelStatus: {
@@ -343,6 +344,7 @@ const en: Dict = {
     hint: "Values are read in turn, about 8–10 requests per second in total. Fewer values — faster updates.",
     saved: "Recording saved",
     stopped: "Live data stopped",
+    markPlaced: (text, at) => `mark "${text}" — ${at}`,
   },
 
   fuelStatus: {

@@ -134,6 +134,8 @@ export function App() {
     history.current.clear();
     latest.current = {};
     reads.current = [];
+    // The backend's clock starts again from zero with every start; so does the chart.
+    now.current = 0;
     setError(null);
     setNotice(null);
     try {

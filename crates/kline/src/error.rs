@@ -6,8 +6,10 @@ use std::io;
 pub enum Error {
     /// The port itself failed (unplugged cable, driver error).
     Io(io::Error),
-    /// No wake-up method got an answer.
-    NoAnswer,
+    /// No wake-up method got an answer; one line per attempt saying what came back.
+    NoAnswer(Vec<String>),
+    /// One wake-up attempt heard no answer (reported inside [`Error::NoAnswer`]).
+    Silent(&'static str),
     /// The ECU answered the 5-baud address with key bytes this program does not know.
     KeyBytes(u8, u8),
     /// The ECU stopped sending in the middle of a message.
@@ -29,7 +31,7 @@ impl Error {
     pub fn kind(&self) -> &'static str {
         match self {
             Error::Io(_) => "io",
-            Error::NoAnswer => "no-answer",
+            Error::NoAnswer(_) | Error::Silent(_) => "no-answer",
             Error::KeyBytes(..) => "key-bytes",
             Error::Timeout(_) => "timeout",
             Error::Echo { .. } => "echo",
@@ -41,7 +43,7 @@ impl Error {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|b| format!("{b:02X}"))
@@ -53,7 +55,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "port error: {e}"),
-            Error::NoAnswer => write!(f, "the ECU does not answer (ignition on? cable in the socket?)"),
+            Error::NoAnswer(heard) if heard.is_empty() => write!(f, "the ECU does not answer"),
+            Error::NoAnswer(heard) => write!(f, "the ECU does not answer: {}", heard.join("; ")),
+            Error::Silent(what) => write!(f, "{what}"),
             Error::KeyBytes(a, b) => write!(f, "unknown key bytes {a:02X} {b:02X}"),
             Error::Timeout(what) => write!(f, "no data from the ECU while waiting for {what}"),
             Error::Echo { sent, got: Some(g) } => {

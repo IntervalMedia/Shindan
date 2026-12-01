@@ -18,6 +18,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      # Windows file names ignore letter case: two paths that differ only in case
+      # (Analysis.tsx / analysis.tsx) break the Windows build.
+      - name: No file names that differ only in case
+        if: runner.os == 'Linux'
+        run: |
+          dups=$(git ls-files | sort -f | uniq -di)
+          if [ -n "$dups" ]; then echo "Paths that differ only in case:"; echo "$dups"; exit 1; fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

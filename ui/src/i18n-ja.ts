@@ -135,6 +135,7 @@ export const ja: Dict = {
     hint: "項目は順番に読み取ります（合計で毎秒約8〜10回）。項目を減らすほど更新が速くなります。",
     saved: "記録を保存しました",
     stopped: "ライブデータを停止しました",
+    markPlaced: (text, at) => `マーク「${text}」— ${at}`,
   },
 
   fuelStatus: {

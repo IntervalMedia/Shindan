@@ -184,25 +184,32 @@ impl<L: Link> Bus<L> {
     }
 
     /// Wakes the ECU, trying the protocols in `order` (K-2). The 5-baud init is done at most once:
-    /// its key bytes decide between ISO 9141-2 and ISO 14230.
+    /// its key bytes decide between ISO 9141-2 and ISO 14230. When nothing works, the error says
+    /// what each attempt heard (K-10): silence, only the cable's echo, or which bytes.
     pub fn connect(&mut self, order: &[Protocol], wake: Wake) -> Result<Session> {
         self.session = None;
         let mut slow_tried = false;
+        let mut heard = Vec::new();
         for &p in order {
-            let found = match p {
-                Protocol::Kwp2000Fast => self.fast_init(wake)?,
+            let (name, attempt) = match p {
+                Protocol::Kwp2000Fast => ("fast init", self.fast_init(wake)),
                 Protocol::Kwp2000Slow | Protocol::Iso9141 if !slow_tried => {
                     slow_tried = true;
-                    self.slow_init()?
+                    ("5-baud init", self.slow_init())
                 }
-                _ => None,
+                _ => continue,
             };
-            if let Some(s) = found {
-                self.session = Some(s.clone());
-                return Ok(s);
+            match attempt {
+                Ok(s) => {
+                    self.session = Some(s.clone());
+                    return Ok(s);
+                }
+                // The port itself failed: no point trying further.
+                Err(e @ Error::Io(_)) => return Err(e),
+                Err(e) => heard.push(format!("{name}: {e}")),
             }
         }
-        Err(Error::NoAnswer)
+        Err(Error::NoAnswer(heard))
     }
 
     /// Forgets the session. No message is sent: the ECU closes it by itself after P3max (5 s).
@@ -220,7 +227,7 @@ impl<L: Link> Bus<L> {
     }
 
     /// ISO 14230-2 fast init: 25 ms low, 25 ms high, then StartCommunication (K-3).
-    fn fast_init(&mut self, wake: Wake) -> Result<Option<Session>> {
+    fn fast_init(&mut self, wake: Wake) -> Result<Session> {
         self.quiet_line()?;
         let t = self.timing;
         match wake {
@@ -245,26 +252,28 @@ impl<L: Link> Bus<L> {
         self.link.discard_input()?;
         let mut echo = None;
         self.send(&frame::kwp_request(&[START_COMMUNICATION]), &mut echo)?;
-        let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max) {
-            Ok(Some(m)) => m,
-            Ok(None) => return Ok(None),
-            // A garbled answer still means something is there; report it rather than move on.
-            Err(e) => return Err(e),
+        let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max)? {
+            Some(m) => m,
+            None if echo == Some(true) => return Err(Error::Silent("only the cable's echo came back")),
+            None => return Err(Error::Silent("nothing came back, not even the cable's echo")),
         };
         match answer.data.as_slice() {
-            [START_COMMUNICATION_OK, kb1, kb2, ..] => Ok(Some(Session {
+            [START_COMMUNICATION_OK, kb1, kb2, ..] => Ok(Session {
                 protocol: Protocol::Kwp2000Fast,
                 key_bytes: [*kb1, *kb2],
                 echo: echo.unwrap_or(false),
                 ecu: answer.source,
-            })),
-            _ => Ok(None),
+            }),
+            other => Err(Error::Framing(format!(
+                "unexpected answer {}",
+                crate::error::hex(other)
+            ))),
         }
     }
 
     /// 5-baud init (ISO 9141-2 and ISO 14230-2): address `33` at 5 baud, sync `55`, key bytes,
     /// inverted key byte 2, inverted address (K-6).
-    fn slow_init(&mut self) -> Result<Option<Session>> {
+    fn slow_init(&mut self) -> Result<Session> {
         self.quiet_line()?;
         let t = self.timing;
         // Start bit (low), 8 data bits LSB first, stop bit (high). Low is "break on".
@@ -277,7 +286,7 @@ impl<L: Link> Bus<L> {
         }
         self.link.discard_input()?;
         let sync = match self.link.read(t.w1_max)? {
-            None => return Ok(None),
+            None => return Err(Error::Silent("no sync byte after the address")),
             Some(b) => b,
         };
         if sync != 0x55 {
@@ -303,12 +312,12 @@ impl<L: Link> Bus<L> {
             Some(b) => return Err(Error::Framing(format!("inverted address {b:02X}, expected CC"))),
             None => return Err(Error::Timeout("inverted address")),
         }
-        Ok(Some(Session {
+        Ok(Session {
             protocol,
             key_bytes: [kb1, kb2],
             echo,
             ecu: None,
-        }))
+        })
     }
 
     /// Sends one request and returns every answer that arrives within P2 of the previous one

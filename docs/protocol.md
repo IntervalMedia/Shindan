@@ -68,6 +68,7 @@ header format, including Nissan's one-byte header without addresses ([DAP4CS]).
 | K-7 | ISO 14230: a message ends when the length from its header is reached. ISO 9141-2: a message ends after 10 ms of silence once its checksum matches, or after 60 ms regardless; more than 11 bytes is an error. | ISO 9141-2 has no length byte; messages are separated by P2 ≥ 25 ms. |
 | K-8 | After a request, every answer arriving within P2 of the previous one is collected (several ECUs may answer one functional request). `7F sid 78` ("response pending") extends the wait to 5 s. | [14230-2]. |
 | K-9 | No message closes the session: it ends by itself after 5 s without requests (P3max). While connected and idle, the app sends `01 00` every 2 s. | P3max = 5 s [14230-4]; StopCommunication is not needed and stays off the allow-list. |
+| K-10 | When no wake-up works, the error lists what each attempt heard: nothing at all (cable or wiring), only the cable's echo (the ECU did not wake up), or which bytes came back (wrong protocol or timing). | Silence and a wrong answer need different fixes. |
 
 ## 5. What may be sent (allow-list)
 

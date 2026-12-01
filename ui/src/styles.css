@@ -683,14 +683,25 @@ tr.unsupported td:first-child {
   padding: 4px 14px;
 }
 
+.mark-placed {
+  align-self: center;
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px;
 }
 
+/* Fixed height: a tile must not grow when its value changes (a long status text, a name that
+   wraps) or the whole grid jumps. */
 .tile {
   display: grid;
+  grid-template-rows: auto 1fr;
+  height: 92px;
   gap: 2px;
   padding: 8px 12px;
   background: var(--card);
@@ -698,9 +709,23 @@ tr.unsupported td:first-child {
   border-top: 3px solid var(--main);
 }
 
+/* Up to two lines; the full name is in the tooltip. */
 .tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 12px;
+  line-height: 1.3;
   color: var(--muted);
+}
+
+.tile-value {
+  align-self: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tile-value b {
