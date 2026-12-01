@@ -1,0 +1,232 @@
+//! Read-only SAE J1979 client on top of the K-line bus. Rules O-1…O-5: `docs/protocol.md` §5.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kline::{Bus, Error, Link, Protocol, Result, Session, Timing, Wake};
+
+use crate::dtc::{parse_pairs, Dtc};
+use crate::pids::{self, O2Layout, Readiness};
+use crate::request::{is_allowed, mode, Request};
+
+/// ECU address as the answer header gives it (`None`: ISO 14230 header without addresses).
+pub type Ecu = Option<u8>;
+
+/// One ECU's answer to a request: data after the service byte (and the PID, where there is one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub ecu: Ecu,
+    pub data: Vec<u8>,
+}
+
+/// Freeze frame 0: the code that stored it and the values at that moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FreezeFrame {
+    pub ecu: Ecu,
+    pub dtc: Option<Dtc>,
+    /// PID → data bytes, as in mode 01.
+    pub values: BTreeMap<u8, Vec<u8>>,
+}
+
+pub struct Client<L: Link> {
+    bus: Bus<L>,
+}
+
+impl<L: Link> Client<L> {
+    /// Wakes the ECU and opens a session (protocols tried in `order`).
+    pub fn connect(link: L, order: &[Protocol], wake: Wake, timing: Timing) -> Result<(Self, Session)> {
+        let mut bus = Bus::with_timing(link, timing);
+        let session = bus.connect(order, wake)?;
+        Ok((Client { bus }, session))
+    }
+
+    pub fn session(&self) -> Option<&Session> {
+        self.bus.session()
+    }
+
+    pub fn bus(&self) -> &Bus<L> {
+        &self.bus
+    }
+
+    pub fn link_mut(&mut self) -> &mut L {
+        self.bus.link_mut()
+    }
+
+    pub fn into_link(self) -> L {
+        self.bus.into_link()
+    }
+
+    /// Sends a read-only request; returns the positive answers (service byte + `40`), one per ECU
+    /// message. A garbled exchange is repeated once (O-2): every request here only reads.
+    pub fn send(&mut self, request: Request) -> Result<Vec<Answer>> {
+        let payload = request.payload();
+        // Last guard; `Request` cannot express anything else (O-1).
+        if !is_allowed(&payload) {
+            return Err(Error::Framing(format!("refused to send {payload:02X?}")));
+        }
+        let messages = match self.bus.request(&payload) {
+            Ok(m) => m,
+            Err(Error::Checksum { .. } | Error::Framing(_) | Error::Timeout(_) | Error::Echo { .. }) => {
+                self.bus.request(&payload)?
+            }
+            Err(e) => return Err(e),
+        };
+        let sid = request.answer_sid();
+        // Skip the service byte and the echoed PID / info type (and frame number for mode 02).
+        let skip = match request {
+            Request::CurrentData { .. } | Request::VehicleInfo { .. } => 2,
+            Request::FreezeFrame { .. } => 3,
+            Request::StoredDtcs | Request::PendingDtcs => 1,
+        };
+        let echo_ok = |d: &[u8]| match request {
+            Request::CurrentData { pid } | Request::FreezeFrame { pid, .. } => d.get(1) == Some(&pid),
+            Request::VehicleInfo { info } => d.get(1) == Some(&info),
+            _ => true,
+        };
+        Ok(messages
+            .into_iter()
+            .filter(|m| m.data.first() == Some(&sid) && echo_ok(&m.data) && m.data.len() >= skip)
+            .map(|m| Answer {
+                ecu: m.source,
+                data: m.data[skip..].to_vec(),
+            })
+            .collect())
+    }
+
+    /// Supported PIDs of a mode (01 or 02) per ECU: walks `00`, `20`, `40`… while the last bit
+    /// says the next range exists (O-3).
+    pub fn supported(&mut self, service: u8) -> Result<BTreeMap<Ecu, BTreeSet<u8>>> {
+        let mut out: BTreeMap<Ecu, BTreeSet<u8>> = BTreeMap::new();
+        let mut base = 0u8;
+        loop {
+            let request = match service {
+                mode::FREEZE_FRAME => Request::FreezeFrame { pid: base, frame: 0 },
+                _ => Request::CurrentData { pid: base },
+            };
+            let answers = self.send(request)?;
+            let mut more = false;
+            for a in answers {
+                let set = out.entry(a.ecu).or_default();
+                for pid in pids::supported_from_bitmap(base, &a.data) {
+                    if pid % 0x20 == 0 {
+                        more = true;
+                    } else {
+                        set.insert(pid);
+                    }
+                }
+            }
+            if !more || base >= 0xE0 {
+                return Ok(out);
+            }
+            base += 0x20;
+        }
+    }
+
+    /// Current value of one PID: data bytes per ECU.
+    pub fn current(&mut self, pid: u8) -> Result<Vec<Answer>> {
+        self.send(Request::CurrentData { pid })
+    }
+
+    /// Monitor status (PID 01) per ECU.
+    pub fn readiness(&mut self) -> Result<Vec<(Ecu, Readiness)>> {
+        Ok(self
+            .current(0x01)?
+            .into_iter()
+            .filter_map(|a| pids::readiness(&a.data).map(|r| (a.ecu, r)))
+            .collect())
+    }
+
+    /// Sensor layout from PID 13 / 1D support (O-4).
+    pub fn o2_layout(supported: &BTreeSet<u8>) -> O2Layout {
+        if supported.contains(&0x1D) && !supported.contains(&0x13) {
+            O2Layout::FourBanks
+        } else {
+            O2Layout::TwoBanks
+        }
+    }
+
+    /// Stored (mode 03) or pending (mode 07) codes per ECU. Several answer messages from one ECU
+    /// are joined (three codes per message on the K-line).
+    pub fn dtcs(&mut self, pending: bool) -> Result<BTreeMap<Ecu, Vec<Dtc>>> {
+        let request = if pending {
+            Request::PendingDtcs
+        } else {
+            Request::StoredDtcs
+        };
+        let mut out: BTreeMap<Ecu, Vec<Dtc>> = BTreeMap::new();
+        for a in self.send(request)? {
+            out.entry(a.ecu).or_default().extend(parse_pairs(&a.data));
+        }
+        Ok(out)
+    }
+
+    /// Freeze frame 0 per ECU: the code that stored it (PID 02) and every supported PID's value.
+    pub fn freeze_frame(&mut self) -> Result<Vec<FreezeFrame>> {
+        let supported = self.supported(mode::FREEZE_FRAME)?;
+        let mut out = Vec::new();
+        for (ecu, set) in supported {
+            let mut frame = FreezeFrame {
+                ecu,
+                dtc: None,
+                values: BTreeMap::new(),
+            };
+            for &pid in &set {
+                for a in self.send(Request::FreezeFrame { pid, frame: 0 })? {
+                    if a.ecu != ecu {
+                        continue;
+                    }
+                    if pid == 0x02 {
+                        frame.dtc = parse_pairs(&a.data).first().copied();
+                    } else {
+                        frame.values.insert(pid, a.data);
+                    }
+                }
+            }
+            // A frame without a code holds nothing (SAE J1979: DTC 0000 = no freeze frame).
+            if frame.dtc.is_some() {
+                out.push(frame);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Mode 09 item (VIN `02`, calibration ID `04`) per ECU as text. On the K-line every message
+    /// carries a counter and 4 bytes; leading zero padding is dropped (O-5).
+    pub fn vehicle_info_text(&mut self, info: u8) -> Result<BTreeMap<Ecu, String>> {
+        let mut parts: BTreeMap<Ecu, Vec<(u8, Vec<u8>)>> = BTreeMap::new();
+        for a in self.send(Request::VehicleInfo { info })? {
+            if let Some((&n, rest)) = a.data.split_first() {
+                parts.entry(a.ecu).or_default().push((n, rest.to_vec()));
+            }
+        }
+        Ok(parts
+            .into_iter()
+            .map(|(ecu, mut msgs)| {
+                msgs.sort_by_key(|(n, _)| *n);
+                let bytes: Vec<u8> = msgs.into_iter().flat_map(|(_, d)| d).collect();
+                let text: String = bytes
+                    .iter()
+                    .filter(|b| b.is_ascii_graphic())
+                    .map(|&b| b as char)
+                    .collect();
+                (ecu, text)
+            })
+            .filter(|(_, t)| !t.is_empty())
+            .collect())
+    }
+
+    /// Mode 09 items the ECU says it has (`09 00`); empty if it does not answer mode 09 at all
+    /// (optional before model year 2005).
+    pub fn vehicle_info_supported(&mut self) -> Result<BTreeSet<u8>> {
+        let mut out = BTreeSet::new();
+        for a in self.send(Request::VehicleInfo { info: 0x00 })? {
+            // K-line answer: 49 00 01 + 4 bitmap bytes (the 01 is the message counter).
+            let bitmap = if a.data.len() >= 5 {
+                &a.data[1..]
+            } else {
+                &a.data[..]
+            };
+            out.extend(pids::supported_from_bitmap(0, bitmap));
+        }
+        Ok(out)
+    }
+}

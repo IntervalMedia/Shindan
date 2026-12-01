@@ -1,0 +1,308 @@
+import { useEffect, useRef, useState } from "react";
+
+import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type Progress, type Series, type UiError } from "./api";
+import { Codes } from "./Codes";
+import { Connect } from "./Connect";
+import { ecuName } from "./format";
+import { dicts, initialLang, LANGS, saveLang, type Lang } from "./i18n";
+import { Live } from "./Live";
+import { ReadinessView } from "./Readiness";
+import { Recordings } from "./Recordings";
+
+/// Live chart history.
+const HISTORY_MS = 60_000;
+
+export function App() {
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const t = dicts[lang];
+  const [page, setPage] = useState<"diag" | "recordings">("diag");
+  const [conn, setConn] = useState<ConnectInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [error, setError] = useState<UiError | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<"codes" | "readiness" | "live">("codes");
+  const [codes, setCodes] = useState<CodesInfo | null>(null);
+  const [reading, setReading] = useState(false);
+  const [live, setLive] = useState(false);
+  const [record, setRecord] = useState(true);
+  const [recordingFile, setRecordingFile] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [, setTick] = useState(0);
+
+  const latest = useRef<Record<string, number>>({});
+  const history = useRef(new Map<string, Series>());
+  const now = useRef(0);
+  const reads = useRef<number[]>([]);
+
+  useEffect(() => {
+    const subs = [
+      backend.onProgress(setProgress),
+      backend.onSample((s) => {
+        now.current = s.t;
+        reads.current.push(performance.now());
+        for (const [id, v] of s.values) {
+          latest.current[id] = v;
+          let h = history.current.get(id);
+          if (!h) {
+            h = { id, unit: "", t: [], v: [] };
+            history.current.set(id, h);
+          }
+          h.t.push(s.t);
+          h.v.push(v);
+          while (h.t.length && h.t[0] < s.t - HISTORY_MS) {
+            h.t.shift();
+            h.v.shift();
+          }
+        }
+      }),
+      backend.onLiveEnded((e) => {
+        setLive(false);
+        setRecordingFile(null);
+        if (e.error) setError(e.error);
+        if (e.file) setNotice(`${t.live.saved}: ${e.file}`);
+      }),
+      backend.onConnectionLost(() => {
+        setLive(false);
+        setConn(null);
+        setError({ kind: "no-answer", message: t.lost });
+      }),
+    ];
+    return () => subs.forEach((u) => u());
+  }, [t]);
+
+  // Redraw live values ~8 times a second rather than on every sample.
+  useEffect(() => {
+    if (!live) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 120);
+    return () => clearInterval(id);
+  }, [live]);
+
+  const changeLang = (l: Lang) => {
+    setLang(l);
+    saveLang(l);
+  };
+
+  const connect = async (source: string, options: ConnectOptions) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setProgress(null);
+    try {
+      const info = await backend.connect(source, options);
+      setConn(info);
+      setCodes(null);
+      setTab("codes");
+      const defaults = ["rpm", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
+      setSelected(info.params.filter((p) => defaults.includes(p.id)).map((p) => p.id));
+      void readCodes();
+    } catch (e) {
+      setError(asUiError(e));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  const disconnect = async () => {
+    try {
+      const file = await backend.disconnect();
+      if (file) setNotice(`${t.live.saved}: ${file}`);
+    } catch (e) {
+      setError(asUiError(e));
+    }
+    setConn(null);
+    setLive(false);
+    setRecordingFile(null);
+  };
+
+  const readCodes = async () => {
+    setReading(true);
+    setError(null);
+    try {
+      setCodes(await backend.readCodes());
+    } catch (e) {
+      setError(asUiError(e));
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const startLive = async () => {
+    if (!conn) return;
+    const pids = [...new Set(conn.params.filter((p) => selected.includes(p.id)).map((p) => p.pid))];
+    history.current.clear();
+    latest.current = {};
+    reads.current = [];
+    setError(null);
+    setNotice(null);
+    try {
+      const file = await backend.startLive(pids, record);
+      setRecordingFile(file);
+      setLive(true);
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
+  const stopLive = async () => {
+    try {
+      const file = await backend.stopLive();
+      setNotice(file ? `${t.live.saved}: ${file}` : t.live.stopped);
+    } catch (e) {
+      setError(asUiError(e));
+    }
+    setLive(false);
+    setRecordingFile(null);
+  };
+
+  const mark = async (text: string) => {
+    try {
+      await backend.addMark(text);
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
+  // Reads per second over the last 3 s.
+  const cut = performance.now() - 3000;
+  reads.current = reads.current.filter((x) => x > cut);
+  const rate = reads.current.length / 3;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <img src="/emblem.png" alt="" />
+          <div>
+            <strong>Shindan</strong>
+            <span>
+              {t.subtitle} · v{__APP_VERSION__}
+            </span>
+          </div>
+        </div>
+        <nav className="pages">
+          {(["diag", "recordings"] as const).map((p) => (
+            <button key={p} className={page === p ? "active" : ""} onClick={() => setPage(p)}>
+              {t.nav[p]}
+            </button>
+          ))}
+        </nav>
+        <div className="spacer" />
+        {conn?.simulated && <span className="preview-flag">{t.demoBanner}</span>}
+        {!inTauri && <span className="preview-flag browser">browser preview</span>}
+        <div className="lang">
+          {LANGS.map((l) => (
+            <button key={l.id} className={lang === l.id ? "active" : ""} onClick={() => changeLang(l.id)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {error && (
+        <div className="alert" role="alert">
+          <b>{t.errors[error.kind] ?? t.errors.internal}</b>
+          <span className="muted">{error.message}</span>
+          <button className="link" onClick={() => setError(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div className="notice">
+          <span>{notice}</span>
+          <button className="link" onClick={() => backend.openFolder("recordings")}>
+            {t.recordings.openFolder}
+          </button>
+          <button className="link" onClick={() => setNotice(null)}>
+            ×
+          </button>
+        </div>
+      )}
+
+      <main className="main">
+        {page === "recordings" ? (
+          <Recordings t={t} lang={lang} />
+        ) : !conn ? (
+          <Connect t={t} busy={busy} progress={progress} onConnect={connect} />
+        ) : (
+          <div className="workspace">
+            <section className="ecu-bar">
+              <dl>
+                <dt>{t.connected.protocol}</dt>
+                <dd>
+                  {t.protocols[conn.protocol]}
+                  <small className="muted">
+                    {" "}
+                    · {t.connected.keyBytes} {conn.keyBytes}
+                    {conn.echo ? ` · ${t.connected.echo}` : ""}
+                  </small>
+                </dd>
+                <dt>{t.connected.ecu}</dt>
+                <dd className="num">
+                  {ecuName(conn.ecu)}
+                  {conn.ecus.length > 1 && (
+                    <small className="muted">
+                      {" "}
+                      · {t.connected.ecus}: {conn.ecus.map((e) => ecuName(e.address)).join(", ")}
+                    </small>
+                  )}
+                </dd>
+                <dt>{t.connected.vin}</dt>
+                <dd className="num">{conn.vin ?? t.connected.none}</dd>
+                <dt>{t.connected.calid}</dt>
+                <dd className="num">{conn.calids.length ? conn.calids.join(", ") : t.connected.none}</dd>
+              </dl>
+              <div className="ecu-actions">
+                {conn.traceFile && (
+                  <button className="link" onClick={() => backend.openFolder("logs")}>
+                    {t.connected.trace}: {conn.traceFile}
+                  </button>
+                )}
+                <button className="secondary" onClick={disconnect}>
+                  {t.connected.disconnect}
+                </button>
+              </div>
+            </section>
+
+            <nav className="tabs">
+              {(["codes", "readiness", "live"] as const).map((k) => (
+                <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
+                  {t.tabs[k]}
+                  {k === "codes" && codes && <em>{codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0)}</em>}
+                  {k === "live" && live && <span className="rec-pip" />}
+                </button>
+              ))}
+            </nav>
+
+            {tab === "codes" && <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} />}
+            {tab === "readiness" && <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />}
+            {tab === "live" && (
+              <Live
+                t={t}
+                params={conn.params}
+                selected={selected}
+                onSelect={setSelected}
+                live={live}
+                record={record}
+                onRecord={setRecord}
+                recordingFile={recordingFile}
+                latest={latest.current}
+                history={history.current}
+                now={now.current}
+                rate={rate}
+                onStart={startLive}
+                onStop={stopLive}
+                onMark={mark}
+                windowMs={HISTORY_MS}
+              />
+            )}
+          </div>
+        )}
+      </main>
+      <footer className="footer fine">{t.readOnly}</footer>
+    </div>
+  );
+}
+

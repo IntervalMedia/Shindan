@@ -1,0 +1,62 @@
+# Development
+
+## Rules
+
+1. **Read-only.** The program sends only the requests on the allow-list in `docs/protocol.md` §5.
+   Clearing codes, on-board tests, actuator control, writing, programming and security access are
+   not implemented. Adding anything to the list needs its own written specification first (exact
+   bytes, source, confirmation step in the UI) and the owner's approval.
+2. **No guessing.** Every formula, address, timing and reference value has a source in
+   `docs/protocol.md`. What is not confirmed is marked so in the code and in the UI, together with
+   the way to check it. Reference values come only from the service manual, with the page.
+3. **Every rule in `docs/protocol.md` has a test** against the simulator (`crates/*/tests`).
+4. **Recordings are evidence.** Data from the car goes into `fixtures/`, with conditions in its
+   README, and gets a test.
+5. **No network.** The program never goes online; `scripts/no-network.mjs` checks this on every build.
+6. **Own code only.** Other projects (for example GPL-licensed tools) may be read for facts about
+   the protocol; their code is not copied.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/kline` | K-line transport: wake-ups, framing, timing, echo, exchange log |
+| `crates/obd` | Allow-listed SAE J1979 requests, client, PID and DTC decoding, recording format, simulator |
+| `src-tauri` | Desktop app backend: COM port, demo simulator, worker thread, files |
+| `ui` | Interface (React + TypeScript), Russian, English and Japanese |
+| `assets` | Emblem (source and transparent version used for the icons) |
+| `fixtures/` | Recordings from the car |
+| `docs/` | Protocol specification, recording format, these notes |
+
+## Commands
+
+The app is the Windows exe. These commands are for working on the code:
+
+```
+npm ci                       # install the interface's packages
+npx tauri dev                # run the desktop app from source
+npx tauri build --no-bundle  # build the exe
+cargo test                   # protocol tests
+npm run dev                  # interface only, in a browser, with a fake backend and fake data —
+                             # for layout work and screenshots; it never talks to a car
+```
+
+## Checks
+
+```
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+node scripts/no-network.mjs
+node scripts/release-notes.mjs check
+```
+
+GitHub Actions runs them on Windows and Linux for every push.
+
+## Releases
+
+1. Raise the version in `package.json` and `Cargo.toml` (`[workspace.package]`) — they must match.
+2. Add a section `## <version> — <date>` to `CHANGELOG.md` (what was added, changed, fixed).
+3. Push to `main`. CI checks that the versions and the changelog agree, builds `Shindan <version>.exe`
+   and, for a version not released yet, publishes a GitHub release `v<version>` with the exe, its
+   SHA-256 and a build attestation.

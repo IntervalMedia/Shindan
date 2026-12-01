@@ -1,0 +1,16 @@
+[package]
+name = "obd"
+description = "Read-only SAE J1979 (OBD-II) client over K-line, PID and DTC decoding, and an ECU simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kline = { path = "../kline" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

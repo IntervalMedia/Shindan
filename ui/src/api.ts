@@ -1,0 +1,189 @@
+// The app's backend: Tauri commands in the desktop app, a small mock in a plain browser (used only
+// to preview the interface; it never talks to a car).
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+import { mockBackend } from "./mock";
+
+export const SIMULATOR = "simulator";
+
+export type Chip = "ftdi" | "ftdi-disabled" | "ch340" | "pl2303" | "usb";
+
+export interface PortInfo {
+  name: string;
+  description: string | null;
+  chip: Chip | null;
+  vid: number | null;
+  pid: number | null;
+}
+
+export type ProtocolId = "iso14230-fast" | "iso14230-slow" | "iso9141";
+
+export interface ConnectOptions {
+  protocol: "auto" | ProtocolId;
+  wake: "break" | "zero-byte";
+  trace: boolean;
+}
+
+export interface ParamInfo {
+  id: string;
+  pid: number;
+  unit: string;
+}
+
+export interface EcuInfo {
+  address: number | null;
+  pids: number[];
+}
+
+export interface ConnectInfo {
+  source: string;
+  simulated: boolean;
+  protocol: ProtocolId;
+  keyBytes: string;
+  echo: boolean;
+  ecu: number | null;
+  ecus: EcuInfo[];
+  o2Layout: "two" | "four";
+  params: ParamInfo[];
+  vin: string | null;
+  calids: string[];
+  traceFile: string | null;
+}
+
+export interface Monitor {
+  id: string;
+  continuous: boolean;
+  supported: boolean;
+  complete: boolean;
+}
+
+export interface Readiness {
+  mil: boolean;
+  dtcCount: number;
+  compressionIgnition: boolean;
+  monitors: Monitor[];
+}
+
+export interface Value {
+  id: string;
+  unit: string;
+  value: number;
+}
+
+export interface EcuCodes {
+  address: number | null;
+  stored: string[];
+  pending: string[];
+  readiness: Readiness | null;
+  freeze: { dtc: string | null; values: Value[] } | null;
+}
+
+export interface CodesInfo {
+  readAt: string;
+  ecus: EcuCodes[];
+}
+
+export interface Sample {
+  t: number;
+  values: [string, number][];
+  errors: number;
+}
+
+export interface Progress {
+  stage: "wake" | "pids" | "info";
+}
+
+export interface UiError {
+  kind: string;
+  message: string;
+}
+
+export interface RecordingInfo {
+  file: string;
+  startedAt: string;
+  durationMs: number;
+  simulated: boolean;
+  vin: string | null;
+  sizeBytes: number;
+  cutOff: boolean;
+}
+
+export interface Series {
+  id: string;
+  unit: string;
+  t: number[];
+  v: number[];
+}
+
+export interface LoadedRecording {
+  header: {
+    startedAt: string;
+    source: string;
+    simulated: boolean;
+    protocol: ProtocolId;
+    ecu: number | null;
+    vin: string | null;
+    app: string;
+  };
+  series: Series[];
+  marks: [number, string][];
+  codes: [number, string[], string[]][];
+  durationMs: number;
+  cutOff: boolean;
+  skippedLines: number;
+}
+
+export interface Backend {
+  listPorts(): Promise<PortInfo[]>;
+  connect(source: string, options: ConnectOptions): Promise<ConnectInfo>;
+  disconnect(): Promise<string | null>;
+  readCodes(): Promise<CodesInfo>;
+  startLive(pids: number[], record: boolean): Promise<string | null>;
+  stopLive(): Promise<string | null>;
+  addMark(text: string): Promise<number>;
+  listRecordings(): Promise<RecordingInfo[]>;
+  loadRecording(file: string): Promise<LoadedRecording>;
+  openFolder(which: "recordings" | "logs"): Promise<void>;
+  onProgress(f: (p: Progress) => void): () => void;
+  onSample(f: (s: Sample) => void): () => void;
+  onLiveEnded(f: (e: { error: UiError | null; file: string | null }) => void): () => void;
+  onConnectionLost(f: () => void): () => void;
+}
+
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+function sub<T>(event: string, f: (payload: T) => void): () => void {
+  let un: UnlistenFn | null = null;
+  let dead = false;
+  listen<T>(event, (e) => f(e.payload)).then((u) => (dead ? u() : (un = u)));
+  return () => {
+    dead = true;
+    un?.();
+  };
+}
+
+const tauriBackend: Backend = {
+  listPorts: () => invoke("list_ports"),
+  connect: (source, options) => invoke("connect", { source, options }),
+  disconnect: () => invoke("disconnect"),
+  readCodes: () => invoke("read_codes"),
+  startLive: (pids, record) => invoke("start_live", { options: { pids, record } }),
+  stopLive: () => invoke("stop_live"),
+  addMark: (text) => invoke("add_mark", { text }),
+  listRecordings: () => invoke("list_recordings"),
+  loadRecording: (file) => invoke("load_recording", { file }),
+  openFolder: (which) => invoke("open_folder", { which }),
+  onProgress: (f) => sub("progress", f),
+  onSample: (f) => sub("sample", f),
+  onLiveEnded: (f) => sub("live-ended", f),
+  onConnectionLost: (f) => sub("connection-lost", () => f()),
+};
+
+export const backend: Backend = inTauri ? tauriBackend : mockBackend;
+
+export function asUiError(e: unknown): UiError {
+  if (e && typeof e === "object" && "kind" in e) return e as UiError;
+  return { kind: "internal", message: String(e) };
+}

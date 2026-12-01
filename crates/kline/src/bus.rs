@@ -1,0 +1,442 @@
+//! Waking the ECU and exchanging messages. Rules K-1…K-9 refer to `docs/protocol.md` §4.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use crate::error::{Error, Result};
+use crate::frame::{self, checksum, OBD_FUNCTIONAL};
+use crate::link::Link;
+
+/// Message baud rate of every protocol here.
+pub const BAUD: u32 = 10_400;
+/// Baud rate at which one `00` byte holds the line low for 25 ms (start bit + 8 zero bits).
+pub const ZERO_BYTE_BAUD: u32 = 360;
+
+/// How the session on the K-line was opened and is framed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Protocol {
+    /// ISO 14230-4 (KWP2000) after the fast init.
+    Kwp2000Fast,
+    /// ISO 14230-4 (KWP2000) after the 5-baud init (key byte 2 = `8F`).
+    Kwp2000Slow,
+    /// ISO 9141-2 after the 5-baud init (key bytes `08 08` or `94 94`).
+    Iso9141,
+}
+
+impl Protocol {
+    pub fn id(self) -> &'static str {
+        match self {
+            Protocol::Kwp2000Fast => "iso14230-fast",
+            Protocol::Kwp2000Slow => "iso14230-slow",
+            Protocol::Iso9141 => "iso9141",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Protocol::Kwp2000Fast, Protocol::Kwp2000Slow, Protocol::Iso9141]
+            .into_iter()
+            .find(|p| p.id() == id)
+    }
+
+    fn kwp(self) -> bool {
+        self != Protocol::Iso9141
+    }
+}
+
+/// How to make the 25 ms low pulse of the fast init (K-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wake {
+    /// Hold the line low with the serial "break" signal.
+    Break,
+    /// Send one `00` byte at 360 baud.
+    ZeroByte,
+}
+
+impl Wake {
+    pub fn id(self) -> &'static str {
+        match self {
+            Wake::Break => "break",
+            Wake::ZeroByte => "zero-byte",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Wake::Break, Wake::ZeroByte].into_iter().find(|w| w.id() == id)
+    }
+}
+
+/// Timing. Defaults follow ISO 14230-4 / ISO 9141-2 with the margins of K-5.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// Quiet line before a wake-up (W5 ≥ 300 ms).
+    pub idle_before_wake: Duration,
+    /// Fast init: low part (TiniL = 25 ms) and the rest of the 50 ms wake-up (TWuP).
+    pub wake_low: Duration,
+    pub wake_high: Duration,
+    /// Longest wait for the start of an ECU answer (P2; standard maximum 50 ms).
+    pub p2_max: Duration,
+    /// Wait after "response pending" (`7F sid 78`), P2* in ISO 14230.
+    pub p2_extended: Duration,
+    /// Quiet line before each request (P3 ≥ 55 ms).
+    pub p3_min: Duration,
+    /// Gap between our own bytes (P4: 5–20 ms).
+    pub p4: Duration,
+    /// Longest gap between bytes of one ECU message (P1 ≤ 20 ms) plus the USB delay.
+    pub byte_gap: Duration,
+    /// Silence that ends an ISO 9141-2 message whose checksum already matches (K-7).
+    pub iso9141_end: Duration,
+    /// How long to wait for the cable's echo of our bytes.
+    pub echo: Duration,
+    /// One bit of the 5-baud address byte (200 ms).
+    pub slow_bit: Duration,
+    /// Longest wait for the sync byte `55` after the address (W1 ≤ 300 ms).
+    pub w1_max: Duration,
+    /// Pause before answering the key bytes (W4 = 25–50 ms).
+    pub w4: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            idle_before_wake: Duration::from_millis(300),
+            wake_low: Duration::from_millis(25),
+            wake_high: Duration::from_millis(25),
+            p2_max: Duration::from_millis(100),
+            p2_extended: Duration::from_millis(5000),
+            p3_min: Duration::from_millis(60),
+            p4: Duration::from_millis(5),
+            byte_gap: Duration::from_millis(60),
+            iso9141_end: Duration::from_millis(10),
+            echo: Duration::from_millis(60),
+            slow_bit: Duration::from_millis(200),
+            w1_max: Duration::from_millis(400),
+            w4: Duration::from_millis(30),
+        }
+    }
+}
+
+/// An open session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub protocol: Protocol,
+    pub key_bytes: [u8; 2],
+    /// The cable returns every byte we send (true for all K-K-L cables: one wire for both ways).
+    pub echo: bool,
+    /// Address of the ECU that answered the init, when the init tells it.
+    pub ecu: Option<u8>,
+}
+
+/// One ECU answer with the framing removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub source: Option<u8>,
+    pub data: Vec<u8>,
+}
+
+pub struct Bus<L: Link> {
+    link: L,
+    timing: Timing,
+    session: Option<Session>,
+    /// Bytes already read that belong to the next answer (K-4).
+    pending: VecDeque<u8>,
+}
+
+/// The ISO 9141-2 / ISO 14230 5-baud address of the OBD ECUs.
+const SLOW_ADDRESS: u8 = OBD_FUNCTIONAL;
+/// StartCommunication (ISO 14230-2) and its positive answer.
+const START_COMMUNICATION: u8 = 0x81;
+const START_COMMUNICATION_OK: u8 = 0xC1;
+const NEGATIVE: u8 = 0x7F;
+const RESPONSE_PENDING: u8 = 0x78;
+
+impl<L: Link> Bus<L> {
+    pub fn new(link: L) -> Self {
+        Self::with_timing(link, Timing::default())
+    }
+
+    pub fn with_timing(link: L, timing: Timing) -> Self {
+        Bus {
+            link,
+            timing,
+            session: None,
+            pending: VecDeque::new(),
+        }
+    }
+
+    pub fn session(&self) -> Option<&Session> {
+        self.session.as_ref()
+    }
+
+    pub fn timing(&self) -> &Timing {
+        &self.timing
+    }
+
+    pub fn link(&self) -> &L {
+        &self.link
+    }
+
+    pub fn link_mut(&mut self) -> &mut L {
+        &mut self.link
+    }
+
+    pub fn into_link(self) -> L {
+        self.link
+    }
+
+    /// Wakes the ECU, trying the protocols in `order` (K-2). The 5-baud init is done at most once:
+    /// its key bytes decide between ISO 9141-2 and ISO 14230.
+    pub fn connect(&mut self, order: &[Protocol], wake: Wake) -> Result<Session> {
+        self.session = None;
+        let mut slow_tried = false;
+        for &p in order {
+            let found = match p {
+                Protocol::Kwp2000Fast => self.fast_init(wake)?,
+                Protocol::Kwp2000Slow | Protocol::Iso9141 if !slow_tried => {
+                    slow_tried = true;
+                    self.slow_init()?
+                }
+                _ => None,
+            };
+            if let Some(s) = found {
+                self.session = Some(s.clone());
+                return Ok(s);
+            }
+        }
+        Err(Error::NoAnswer)
+    }
+
+    /// Forgets the session. No message is sent: the ECU closes it by itself after P3max (5 s).
+    pub fn close(&mut self) {
+        self.session = None;
+    }
+
+    fn quiet_line(&mut self) -> Result<()> {
+        self.link.set_baud(BAUD)?;
+        self.link.set_break(false)?;
+        self.link.sleep(self.timing.idle_before_wake);
+        self.link.discard_input()?;
+        self.pending.clear();
+        Ok(())
+    }
+
+    /// ISO 14230-2 fast init: 25 ms low, 25 ms high, then StartCommunication (K-3).
+    fn fast_init(&mut self, wake: Wake) -> Result<Option<Session>> {
+        self.quiet_line()?;
+        let t = self.timing;
+        match wake {
+            Wake::Break => {
+                self.link.set_break(true)?;
+                self.link.sleep(t.wake_low);
+                self.link.set_break(false)?;
+                self.link.sleep(t.wake_high);
+            }
+            Wake::ZeroByte => {
+                // Start bit and 8 zero bits at 360 baud: 9 × 2.78 ms = 25 ms low. The baud rate is
+                // changed back only after the byte has left (30 ms), so the high part is the rest.
+                self.link.set_baud(ZERO_BYTE_BAUD)?;
+                self.link.write(&[0x00])?;
+                let settle = Duration::from_millis(30);
+                self.link.sleep(settle);
+                self.link.set_baud(BAUD)?;
+                self.link.sleep((t.wake_low + t.wake_high).saturating_sub(settle));
+            }
+        }
+        // The wake-up pattern comes back from the cable as junk.
+        self.link.discard_input()?;
+        let mut echo = None;
+        self.send(&frame::kwp_request(&[START_COMMUNICATION]), &mut echo)?;
+        let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max) {
+            Ok(Some(m)) => m,
+            Ok(None) => return Ok(None),
+            // A garbled answer still means something is there; report it rather than move on.
+            Err(e) => return Err(e),
+        };
+        match answer.data.as_slice() {
+            [START_COMMUNICATION_OK, kb1, kb2, ..] => Ok(Some(Session {
+                protocol: Protocol::Kwp2000Fast,
+                key_bytes: [*kb1, *kb2],
+                echo: echo.unwrap_or(false),
+                ecu: answer.source,
+            })),
+            _ => Ok(None),
+        }
+    }
+
+    /// 5-baud init (ISO 9141-2 and ISO 14230-2): address `33` at 5 baud, sync `55`, key bytes,
+    /// inverted key byte 2, inverted address (K-6).
+    fn slow_init(&mut self) -> Result<Option<Session>> {
+        self.quiet_line()?;
+        let t = self.timing;
+        // Start bit (low), 8 data bits LSB first, stop bit (high). Low is "break on".
+        let mut bits = vec![false];
+        bits.extend((0..8).map(|i| SLOW_ADDRESS >> i & 1 == 1));
+        bits.push(true);
+        for bit in bits {
+            self.link.set_break(!bit)?;
+            self.link.sleep(t.slow_bit);
+        }
+        self.link.discard_input()?;
+        let sync = match self.link.read(t.w1_max)? {
+            None => return Ok(None),
+            Some(b) => b,
+        };
+        if sync != 0x55 {
+            return Err(Error::Framing(format!("sync byte {sync:02X}, expected 55")));
+        }
+        let kb1 = self.link.read(t.byte_gap)?.ok_or(Error::Timeout("key byte 1"))?;
+        let kb2 = self.link.read(t.byte_gap)?.ok_or(Error::Timeout("key byte 2"))?;
+        let protocol = match (kb1, kb2) {
+            (_, 0x8F) => Protocol::Kwp2000Slow,
+            (0x08, 0x08) | (0x94, 0x94) => Protocol::Iso9141,
+            _ => return Err(Error::KeyBytes(kb1, kb2)),
+        };
+        self.link.sleep(t.w4);
+        self.link.write(&[!kb2])?;
+        // Echo of our byte (K-K-L cable), then the inverted address. `!kb2` never equals `CC`.
+        let first = self.link.read(t.echo + t.w4 * 2)?;
+        let (echo, inverted) = match first {
+            Some(b) if b == !kb2 => (true, self.link.read(t.w4 * 3)?),
+            other => (false, other),
+        };
+        match inverted {
+            Some(b) if b == !SLOW_ADDRESS => {}
+            Some(b) => return Err(Error::Framing(format!("inverted address {b:02X}, expected CC"))),
+            None => return Err(Error::Timeout("inverted address")),
+        }
+        Ok(Some(Session {
+            protocol,
+            key_bytes: [kb1, kb2],
+            echo,
+            ecu: None,
+        }))
+    }
+
+    /// Sends one request and returns every answer that arrives within P2 of the previous one
+    /// (several ECUs may answer one functional request). `7F sid 78` extends the wait (K-8).
+    pub fn request(&mut self, payload: &[u8]) -> Result<Vec<Message>> {
+        let session = self.session.clone().ok_or(Error::NotConnected)?;
+        let t = self.timing;
+        self.link.sleep(t.p3_min);
+        let msg = match session.protocol {
+            Protocol::Iso9141 => frame::iso9141_request(payload),
+            _ => frame::kwp_request(payload),
+        };
+        let mut echo = Some(session.echo);
+        self.send(&msg, &mut echo)?;
+        let mut out = Vec::new();
+        let mut wait = t.p2_max;
+        while let Some(m) = self.read_message(session.protocol, wait)? {
+            if let [NEGATIVE, _, RESPONSE_PENDING] = m.data.as_slice() {
+                wait = t.p2_extended;
+                continue;
+            }
+            out.push(m);
+            wait = t.p2_max;
+        }
+        Ok(out)
+    }
+
+    /// Writes a message byte by byte with P4 between bytes, then checks the cable's echo (K-4).
+    /// `echo`: `Some(known)`, or `None` to find out (the first exchange after a fast init).
+    fn send(&mut self, msg: &[u8], echo: &mut Option<bool>) -> Result<()> {
+        self.link.discard_input()?;
+        self.pending.clear();
+        for (i, b) in msg.iter().enumerate() {
+            if i > 0 {
+                self.link.sleep(self.timing.p4);
+            }
+            self.link.write(&[*b])?;
+        }
+        match *echo {
+            Some(false) => Ok(()),
+            Some(true) => {
+                for &sent in msg {
+                    let got = self.link.read(self.timing.echo)?;
+                    if got != Some(sent) {
+                        return Err(Error::Echo { sent, got });
+                    }
+                }
+                Ok(())
+            }
+            None => {
+                // Read as many bytes as were sent; if they are exactly our message, it is the echo.
+                // Otherwise they are the start of the answer and go back for the reader.
+                let mut seen = Vec::new();
+                for &sent in msg {
+                    match self.link.read(self.timing.echo)? {
+                        Some(b) => {
+                            seen.push(b);
+                            if b != sent {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                if seen == msg {
+                    *echo = Some(true);
+                } else {
+                    *echo = Some(false);
+                    self.pending.extend(seen);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn next(&mut self, timeout: Duration) -> Result<Option<u8>> {
+        if let Some(b) = self.pending.pop_front() {
+            return Ok(Some(b));
+        }
+        Ok(self.link.read(timeout)?)
+    }
+
+    /// Reads one message: `None` if nothing starts within `first`.
+    fn read_message(&mut self, protocol: Protocol, first: Duration) -> Result<Option<Message>> {
+        let Some(b) = self.next(first)? else {
+            return Ok(None);
+        };
+        let mut buf = vec![b];
+        let parsed = if protocol.kwp() {
+            // Length from the header (ISO 14230-2): every header format is accepted (K-7).
+            loop {
+                if let Some(total) = frame::kwp_total_len(&buf) {
+                    if buf.len() >= total {
+                        break;
+                    }
+                }
+                let b = self
+                    .next(self.timing.byte_gap)?
+                    .ok_or(Error::Timeout("the rest of a message"))?;
+                buf.push(b);
+            }
+            frame::parse_kwp(&buf)?
+        } else {
+            // ISO 9141-2 has no length byte: the message ends at a short silence once the checksum
+            // matches, or at a long one regardless (K-7).
+            loop {
+                let n = buf.len();
+                let complete = n >= 5 && checksum(&buf[..n - 1]) == buf[n - 1];
+                let wait = if complete {
+                    self.timing.iso9141_end
+                } else {
+                    self.timing.byte_gap
+                };
+                match self.next(wait)? {
+                    Some(b) => {
+                        buf.push(b);
+                        if buf.len() > 4 + frame::ISO9141_MAX_DATA {
+                            return Err(Error::Framing("ISO 9141-2 message too long".into()));
+                        }
+                    }
+                    None => break,
+                }
+            }
+            frame::parse_9141(&buf)?
+        };
+        Ok(Some(Message {
+            source: parsed.source,
+            data: parsed.data,
+        }))
+    }
+}

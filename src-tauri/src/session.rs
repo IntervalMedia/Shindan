@@ -1,0 +1,677 @@
+//! The connection to the car: one worker thread owns the K-line and does everything on it —
+//! keep-alive, codes, live data, recording — so requests never overlap. Commands from the UI reach
+//! it through a channel.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::BufWriter;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use chrono::Local;
+use kline::trace::TraceLink;
+use kline::{Link, Protocol, Timing, Wake};
+use obd::pids::{all_params, params_of, Readiness};
+use obd::recording::{self, Header, Writer};
+use obd::{Client, Ecu, O2Layout};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::files::{self, LOGS_DIR, RECORDINGS_DIR};
+use crate::links::{DemoLink, SerialLink};
+
+pub const SIMULATOR: &str = "simulator";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// A request at least this often keeps the session open (P3max is 5 s).
+const KEEP_ALIVE: Duration = Duration::from_secs(2);
+/// Live data stops after this many failed requests in a row.
+const MAX_ERRORS: u32 = 3;
+
+type BoxLink = Box<dyn Link + Send>;
+
+/// An error the UI can translate by `kind`.
+#[derive(Debug, Clone, Serialize)]
+pub struct UiError {
+    kind: &'static str,
+    message: String,
+}
+
+impl From<kline::Error> for UiError {
+    fn from(e: kline::Error) -> Self {
+        UiError {
+            kind: e.kind(),
+            message: e.to_string(),
+        }
+    }
+}
+
+pub fn ui_error(kind: &'static str, message: impl Into<String>) -> UiError {
+    UiError {
+        kind,
+        message: message.into(),
+    }
+}
+
+pub type CmdResult<T> = Result<T, UiError>;
+
+#[derive(Default)]
+pub struct AppState {
+    worker: Mutex<Option<Worker>>,
+}
+
+struct Worker {
+    tx: Sender<Cmd>,
+    join: JoinHandle<()>,
+}
+
+enum Cmd {
+    ReadCodes(Sender<CmdResult<CodesInfo>>),
+    StartLive {
+        pids: Vec<u8>,
+        record: bool,
+        reply: Sender<CmdResult<Option<String>>>,
+    },
+    StopLive(Sender<Option<String>>),
+    Mark(String, Sender<CmdResult<u64>>),
+    Close(Sender<Option<String>>),
+}
+
+fn worker_tx(state: &State<'_, AppState>) -> CmdResult<Sender<Cmd>> {
+    let guard = state
+        .worker
+        .lock()
+        .map_err(|_| ui_error("internal", "state lock"))?;
+    guard
+        .as_ref()
+        .map(|w| w.tx.clone())
+        .ok_or_else(|| ui_error("not-connected", "not connected"))
+}
+
+/// Sends a command to the worker and waits for its answer off the async runtime.
+async fn ask<T: Send + 'static>(
+    state: State<'_, AppState>,
+    make: impl FnOnce(Sender<T>) -> Cmd + Send + 'static,
+) -> CmdResult<T> {
+    let tx = worker_tx(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (reply, rx) = mpsc::channel();
+        tx.send(make(reply))
+            .map_err(|_| ui_error("not-connected", "connection closed"))?;
+        rx.recv()
+            .map_err(|_| ui_error("not-connected", "connection closed"))
+    })
+    .await
+    .map_err(|e| ui_error("internal", e.to_string()))?
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ports
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortInfo {
+    name: String,
+    description: Option<String>,
+    /// `ftdi`, `ftdi-disabled` (PID 0000: a counterfeit chip disabled by the FTDI driver),
+    /// `ch340`, `pl2303`, `usb` (other USB chip) or `null` (not a USB port).
+    chip: Option<&'static str>,
+    vid: Option<u16>,
+    pid: Option<u16>,
+}
+
+fn chip_of(vid: u16, pid: u16) -> &'static str {
+    match (vid, pid) {
+        (0x0403, 0x0000) => "ftdi-disabled",
+        (0x0403, _) => "ftdi",
+        (0x1A86, _) => "ch340",
+        (0x067B, _) => "pl2303",
+        _ => "usb",
+    }
+}
+
+#[tauri::command]
+pub fn list_ports() -> Vec<PortInfo> {
+    let mut ports: Vec<PortInfo> = serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| match p.port_type {
+            serialport::SerialPortType::UsbPort(u) => PortInfo {
+                name: p.port_name,
+                description: u.product.or(u.manufacturer),
+                chip: Some(chip_of(u.vid, u.pid)),
+                vid: Some(u.vid),
+                pid: Some(u.pid),
+            },
+            _ => PortInfo {
+                name: p.port_name,
+                description: None,
+                chip: None,
+                vid: None,
+                pid: None,
+            },
+        })
+        .collect();
+    ports.sort_by_key(|p| p.chip != Some("ftdi"));
+    ports
+}
+
+// ---------------------------------------------------------------------------------------------
+// Connect
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectOptions {
+    /// `auto` or a protocol id (`iso14230-fast`, `iso14230-slow`, `iso9141`).
+    protocol: String,
+    /// `break` or `zero-byte`.
+    wake: String,
+    trace: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamInfo {
+    id: &'static str,
+    pid: u8,
+    unit: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EcuInfo {
+    address: Ecu,
+    pids: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectInfo {
+    source: String,
+    simulated: bool,
+    protocol: &'static str,
+    key_bytes: String,
+    echo: bool,
+    /// The ECU whose data is shown (most supported PIDs).
+    ecu: Ecu,
+    ecus: Vec<EcuInfo>,
+    o2_layout: &'static str,
+    params: Vec<ParamInfo>,
+    vin: Option<String>,
+    calids: Vec<String>,
+    trace_file: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    stage: &'static str,
+}
+
+fn open_link(app: &AppHandle, source: &str, trace: bool) -> CmdResult<(BoxLink, Option<String>)> {
+    let link: BoxLink = if source == SIMULATOR {
+        Box::new(DemoLink::new())
+    } else {
+        Box::new(SerialLink::open(source).map_err(|e| ui_error("port", format!("{source}: {e}")))?)
+    };
+    if !trace {
+        return Ok((link, None));
+    }
+    let dir = files::app_dir(app, LOGS_DIR)?;
+    let name = format!("{}.txt", Local::now().format("%Y-%m-%d %H-%M-%S"));
+    let file = File::create(dir.join(&name)).map_err(|e| ui_error("files", e.to_string()))?;
+    let mut traced = TraceLink::new(link, BufWriter::new(file));
+    traced.note(&format!("Shindan {APP_VERSION}, {source}"));
+    Ok((Box::new(traced), Some(name)))
+}
+
+#[tauri::command]
+pub async fn connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    options: ConnectOptions,
+) -> CmdResult<ConnectInfo> {
+    close_worker(&state);
+    let order: Vec<Protocol> = match Protocol::from_id(&options.protocol) {
+        Some(p) => vec![p],
+        None => vec![Protocol::Kwp2000Fast, Protocol::Kwp2000Slow, Protocol::Iso9141],
+    };
+    let wake = Wake::from_id(&options.wake).unwrap_or(Wake::Break);
+    let (link, trace_file) = open_link(&app, &source, options.trace)?;
+    let app2 = app.clone();
+    let (client, info) = tauri::async_runtime::spawn_blocking(move || {
+        let progress = |stage| {
+            let _ = app2.emit("progress", Progress { stage });
+        };
+        progress("wake");
+        let (mut client, session) = Client::connect(link, &order, wake, Timing::default())?;
+        progress("pids");
+        let supported = client.supported(0x01)?;
+        let ecu = supported
+            .iter()
+            .max_by_key(|(_, s)| s.len())
+            .map(|(e, _)| *e)
+            .or(Some(session.ecu));
+        let empty = BTreeSet::new();
+        let main = ecu.and_then(|e| supported.get(&e)).unwrap_or(&empty);
+        let layout = Client::<BoxLink>::o2_layout(main);
+        progress("info");
+        let infos = client.vehicle_info_supported().unwrap_or_default();
+        let vin = if infos.contains(&0x02) {
+            client
+                .vehicle_info_text(0x02)
+                .ok()
+                .and_then(|m| m.into_values().next())
+        } else {
+            None
+        };
+        let calids = if infos.contains(&0x04) {
+            client
+                .vehicle_info_text(0x04)
+                .map(|m| m.into_values().collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let params = all_params(layout)
+            .into_iter()
+            .filter(|p| main.contains(&p.pid))
+            .map(|p| ParamInfo {
+                id: p.id,
+                pid: p.pid,
+                unit: p.unit,
+            })
+            .collect();
+        let info = ConnectInfo {
+            simulated: source == SIMULATOR,
+            source,
+            protocol: session.protocol.id(),
+            key_bytes: format!("{:02X} {:02X}", session.key_bytes[0], session.key_bytes[1]),
+            echo: session.echo,
+            ecu: ecu.flatten(),
+            ecus: supported
+                .iter()
+                .map(|(a, s)| EcuInfo {
+                    address: *a,
+                    pids: s.iter().copied().collect(),
+                })
+                .collect(),
+            o2_layout: recording::layout_id(layout),
+            params,
+            vin,
+            calids,
+            trace_file,
+        };
+        Ok::<_, UiError>((client, info))
+    })
+    .await
+    .map_err(|e| ui_error("internal", e.to_string()))??;
+
+    let (tx, rx) = mpsc::channel();
+    let ctx = Context {
+        app: app.clone(),
+        info: info.clone(),
+        layout: recording::layout_of(info.o2_layout),
+    };
+    let join = std::thread::spawn(move || run(client, rx, ctx));
+    *state
+        .worker
+        .lock()
+        .map_err(|_| ui_error("internal", "state lock"))? = Some(Worker { tx, join });
+    Ok(info)
+}
+
+fn close_worker(state: &State<'_, AppState>) -> Option<String> {
+    let worker = state.worker.lock().ok()?.take()?;
+    let (reply, rx) = mpsc::channel();
+    let file = if worker.tx.send(Cmd::Close(reply)).is_ok() {
+        rx.recv_timeout(Duration::from_secs(5)).ok().flatten()
+    } else {
+        None
+    };
+    let _ = worker.join.join();
+    file
+}
+
+#[tauri::command]
+pub async fn disconnect(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+    Ok(close_worker(&state))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codes
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Value {
+    id: &'static str,
+    unit: &'static str,
+    value: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreezeInfo {
+    dtc: Option<String>,
+    values: Vec<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EcuCodes {
+    address: Ecu,
+    stored: Vec<String>,
+    pending: Vec<String>,
+    readiness: Option<Readiness>,
+    freeze: Option<FreezeInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodesInfo {
+    read_at: String,
+    ecus: Vec<EcuCodes>,
+}
+
+#[tauri::command]
+pub async fn read_codes(state: State<'_, AppState>) -> CmdResult<CodesInfo> {
+    ask(state, Cmd::ReadCodes).await?
+}
+
+fn read_all_codes<L: Link>(client: &mut Client<L>, layout: O2Layout) -> CmdResult<CodesInfo> {
+    let stored = client.dtcs(false)?;
+    let pending = client.dtcs(true)?;
+    let readiness = client.readiness()?;
+    let freeze = client.freeze_frame()?;
+    let mut ecus: BTreeMap<Ecu, EcuCodes> = BTreeMap::new();
+    for (a, codes) in stored {
+        ecu_entry(&mut ecus, a).stored = codes.iter().map(|c| c.code()).collect();
+    }
+    for (a, codes) in pending {
+        ecu_entry(&mut ecus, a).pending = codes.iter().map(|c| c.code()).collect();
+    }
+    for (a, r) in readiness {
+        ecu_entry(&mut ecus, a).readiness = Some(r);
+    }
+    for f in freeze {
+        let values = f
+            .values
+            .iter()
+            .flat_map(|(&pid, data)| {
+                params_of(pid, layout).into_iter().filter_map(move |p| {
+                    p.decode(data).map(|value| Value {
+                        id: p.id,
+                        unit: p.unit,
+                        value,
+                    })
+                })
+            })
+            .collect();
+        ecu_entry(&mut ecus, f.ecu).freeze = Some(FreezeInfo {
+            dtc: f.dtc.map(|d| d.code()),
+            values,
+        });
+    }
+    Ok(CodesInfo {
+        read_at: Local::now().format("%H:%M:%S").to_string(),
+        ecus: ecus.into_values().collect(),
+    })
+}
+
+fn ecu_entry(m: &mut BTreeMap<Ecu, EcuCodes>, a: Ecu) -> &mut EcuCodes {
+    m.entry(a).or_insert_with(|| EcuCodes {
+        address: a,
+        stored: Vec::new(),
+        pending: Vec::new(),
+        readiness: None,
+        freeze: None,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Live data
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveOptions {
+    pids: Vec<u8>,
+    record: bool,
+}
+
+#[tauri::command]
+pub async fn start_live(state: State<'_, AppState>, options: LiveOptions) -> CmdResult<Option<String>> {
+    ask(state, move |reply| Cmd::StartLive {
+        pids: options.pids,
+        record: options.record,
+        reply,
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn stop_live(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+    ask(state, Cmd::StopLive).await
+}
+
+#[tauri::command]
+pub async fn add_mark(state: State<'_, AppState>, text: String) -> CmdResult<u64> {
+    ask(state, move |reply| Cmd::Mark(text, reply)).await?
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SampleEvent {
+    /// Milliseconds since live data started.
+    t: u64,
+    values: Vec<(&'static str, f64)>,
+    errors: u32,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EndedEvent {
+    error: Option<UiError>,
+    file: Option<String>,
+}
+
+struct Context {
+    app: AppHandle,
+    info: ConnectInfo,
+    layout: O2Layout,
+}
+
+struct Recorder {
+    writer: Writer<BufWriter<File>>,
+    file: String,
+}
+
+struct Live {
+    pids: Vec<u8>,
+    next: usize,
+    start: Instant,
+    errors: u32,
+    recorder: Option<Recorder>,
+}
+
+impl Live {
+    fn t(&self) -> u64 {
+        u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn finish(self) -> Option<String> {
+        let t = self.t();
+        self.recorder.map(|r| {
+            let _ = r.writer.end(t);
+            r.file
+        })
+    }
+}
+
+fn open_recorder(ctx: &Context, pids: &[u8]) -> CmdResult<Recorder> {
+    let dir = files::app_dir(&ctx.app, RECORDINGS_DIR)?;
+    let now = Local::now();
+    let file = format!("{}.{}", now.format("%Y-%m-%d %H-%M-%S"), recording::EXTENSION);
+    let out = File::create(dir.join(&file)).map_err(|e| ui_error("files", e.to_string()))?;
+    let header = Header {
+        format: recording::FORMAT.into(),
+        app: APP_VERSION.into(),
+        started_at: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        source: ctx.info.source.clone(),
+        simulated: ctx.info.simulated,
+        protocol: ctx.info.protocol.into(),
+        ecu: ctx.info.ecu,
+        vin: ctx.info.vin.clone(),
+        o2_layout: ctx.info.o2_layout.into(),
+        pids: pids.to_vec(),
+    };
+    let writer = Writer::new(BufWriter::new(out), header).map_err(|e| ui_error("files", e.to_string()))?;
+    Ok(Recorder { writer, file })
+}
+
+/// The worker: answers commands, polls live data, keeps the session alive.
+fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
+    let mut live: Option<Live> = None;
+    let mut quiet_since = Instant::now();
+    let mut keep_alive_misses = 0;
+    loop {
+        let cmd = if live.is_some() {
+            match rx.try_recv() {
+                Ok(c) => Some(c),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv_timeout(KEEP_ALIVE.saturating_sub(quiet_since.elapsed())) {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        };
+        match cmd {
+            Some(Cmd::Close(reply)) => {
+                let _ = reply.send(live.take().and_then(Live::finish));
+                break;
+            }
+            Some(Cmd::ReadCodes(reply)) => {
+                let result = read_all_codes(&mut client, ctx.layout);
+                if let (Ok(codes), Some(l)) = (&result, live.as_mut()) {
+                    let t = l.t();
+                    if let Some(r) = l.recorder.as_mut() {
+                        let main = codes.ecus.iter().find(|e| e.address == ctx.info.ecu);
+                        let _ = r.writer.codes(
+                            t,
+                            main.map(|e| e.stored.clone()).unwrap_or_default(),
+                            main.map(|e| e.pending.clone()).unwrap_or_default(),
+                        );
+                    }
+                }
+                quiet_since = Instant::now();
+                let _ = reply.send(result);
+            }
+            Some(Cmd::StartLive { pids, record, reply }) => {
+                if let Some(l) = live.take() {
+                    l.finish();
+                }
+                let recorder = if record {
+                    match open_recorder(&ctx, &pids) {
+                        Ok(r) => Some(r),
+                        Err(e) => {
+                            let _ = reply.send(Err(e));
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let file = recorder.as_ref().map(|r| r.file.clone());
+                live = Some(Live {
+                    pids,
+                    next: 0,
+                    start: Instant::now(),
+                    errors: 0,
+                    recorder,
+                });
+                let _ = reply.send(Ok(file));
+            }
+            Some(Cmd::StopLive(reply)) => {
+                let _ = reply.send(live.take().and_then(Live::finish));
+                quiet_since = Instant::now();
+            }
+            Some(Cmd::Mark(text, reply)) => {
+                let r = match live.as_mut() {
+                    Some(l) => {
+                        let t = l.t();
+                        match l.recorder.as_mut() {
+                            Some(r) => r
+                                .writer
+                                .mark(t, text.trim())
+                                .map(|_| t)
+                                .map_err(|e| ui_error("files", e.to_string())),
+                            None => Err(ui_error("not-recording", "not recording")),
+                        }
+                    }
+                    None => Err(ui_error("not-recording", "not recording")),
+                };
+                let _ = reply.send(r);
+            }
+            None => {}
+        }
+
+        if let Some(l) = live.as_mut() {
+            if l.pids.is_empty() {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            let pid = l.pids[l.next % l.pids.len()];
+            l.next = l.next.wrapping_add(1);
+            match client.current(pid) {
+                Ok(answers) => {
+                    l.errors = 0;
+                    let t = l.t();
+                    let data = answers
+                        .iter()
+                        .find(|a| a.ecu == ctx.info.ecu)
+                        .or(answers.first())
+                        .map(|a| a.data.clone());
+                    if let Some(data) = data {
+                        if let Some(r) = l.recorder.as_mut() {
+                            let _ = r.writer.pid(t, pid, &data);
+                        }
+                        let values = params_of(pid, ctx.layout)
+                            .into_iter()
+                            .filter_map(|p| p.decode(&data).map(|v| (p.id, v)))
+                            .collect();
+                        let _ = ctx.app.emit("sample", SampleEvent { t, values, errors: 0 });
+                    }
+                }
+                Err(e) => {
+                    l.errors += 1;
+                    if l.errors >= MAX_ERRORS {
+                        let file = live.take().and_then(Live::finish);
+                        let _ = ctx.app.emit(
+                            "live-ended",
+                            EndedEvent {
+                                error: Some(e.into()),
+                                file,
+                            },
+                        );
+                    }
+                }
+            }
+            quiet_since = Instant::now();
+        } else if quiet_since.elapsed() >= KEEP_ALIVE {
+            // Keep-alive: the cheapest allowed request (supported PIDs).
+            match client.current(0x00) {
+                Ok(a) if !a.is_empty() => keep_alive_misses = 0,
+                _ => keep_alive_misses += 1,
+            }
+            quiet_since = Instant::now();
+            if keep_alive_misses >= 2 {
+                let _ = ctx.app.emit("connection-lost", ());
+                break;
+            }
+        }
+    }
+}

@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only by default; only the Windows build on main gets more (see below).
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  app:
+    runs-on: windows-latest
+    permissions:
+      contents: write # publish the release
+      id-token: write # sign the build attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/release-notes.mjs check
+      - run: node scripts/no-network.mjs
+      - run: npx tauri build --no-bundle
+      - run: cargo clippy -p shindan -- -D warnings
+      - name: Name the exe with its version
+        id: exe
+        shell: bash
+        run: |
+          v=$(node scripts/release-notes.mjs version)
+          mkdir -p out
+          cp "target/release/Shindan.exe" "out/Shindan $v.exe"
+          sha=$(sha256sum "out/Shindan $v.exe" | cut -d' ' -f1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "SHA-256: $sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Shindan ${{ steps.exe.outputs.version }} (Windows)
+          path: out/*.exe
+          if-no-files-found: error
+      # Proof that this exe was built by GitHub Actions from this repository:
+      #   gh attestation verify "Shindan X.Y.Z.exe" -R ivan-zhuravlev/Shindan
+      - uses: actions/attest-build-provenance@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          subject-path: out/*.exe
+      - name: Publish a release for a new version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.exe.outputs.version }}
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "v$v already released"
+          else
+            node scripts/release-notes.mjs notes > notes.md
+            {
+              echo
+              echo "---"
+              echo
+              echo "**SHA-256** \`Shindan.$v.exe\`: \`${{ steps.exe.outputs.sha256 }}\`"
+              echo
+              echo "Как проверить файл / How to verify: [SECURITY.md](https://github.com/ivan-zhuravlev/Shindan/blob/main/SECURITY.md)"
+            } >> notes.md
+            gh release create "v$v" "out/Shindan $v.exe#Shindan $v.exe" --title "Shindan $v" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
