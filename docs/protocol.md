@@ -20,6 +20,17 @@ Sources:
   pins 12 (TX), 13 (RX) and a clock on 9, 14 or 15.
 - **[DAP4CS]** dap4cs.com, "KWP2000 one-byte header": Nissan ECUs answer KWP2000 messages without
   address bytes.
+- **[14230-3]** ISO 14230-3, Keyword Protocol 2000, implementation: service identifiers
+  (`1A` readECUIdentification, `21` readDataByLocalIdentifier, `82` stopCommunication, …) and their
+  negative answer `7F sid code`.
+- **[NISPROG]** nisprog (github.com/fenugrec/nisprog, GPL-3; read for facts, no code taken): Nissan
+  ECUs of the 2000s are reached by ISO 14230 fast init with physical addressing, tester `FC`, ECU
+  `10`, headers with addresses and a length byte (it assumes key bytes `8F EA`); `1A 81` returns the
+  ECU ID in 5 bytes after the first two bytes of the answer `5A …`.
+- **[SCANTECH]** scantech.proboards.com, "Nissan Consult II functions": Consult II is on the K-line
+  (pin 7) and uses KWP2000; a 2001 Sentra ECM answers generic OBD-II by ISO 9141 and Consult II by
+  KWP2000 — the same split our FX35 showed.
+- **[NDS]** nisscan.com, "Which NDS software": Nissan 2002–2008 use Consult II (DDL2) over the K-line.
 - **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `fixtures/fx35/`.
   First connection 2026-12-02, results in §10.
 
@@ -181,3 +192,46 @@ First connection 2026-12-02, engine at idle and warming up; `fixtures/fx35/2026-
 | Modes 03 / 07 | no codes (single message `43 00 00 00 00 00 00`) |
 | Freeze frame | none (PID 02 = `00 00`) |
 | PID 01 | `02 06 64 20` (see §9) |
+
+## 11. Consult II on the engine ECU — draft, nothing here is sent yet
+
+Stage 3. The requests below are **not on the allow-list**: they go there only after the owner
+approves this section. Until then the program cannot send them (§5).
+
+What we know. Consult II (Nissan DDL2) on 2002–2008 cars runs over the same K-line as OBD-II
+[NDS][SCANTECH], as KWP2000 (ISO 14230) with physical addressing: tester `FC`, ECU `10`, fast init [NISPROG]. Our FX35 answered OBD-II only by ISO 9141-2 and ignored the KWP2000
+fast init — but that fast init was the OBD one, to the functional address `33` [FX35]. A Nissan ECM
+answering OBD by ISO 9141 and Consult II by KWP2000 has been seen before [SCANTECH].
+
+What we do not know (**unconfirmed**, the probe below checks it): whether the FX35 ECM answers the
+physical fast init; which local identifiers `21 xx` it answers and what is in them. The meaning of
+any byte is taken only from a match with a value the car shows at the same moment over OBD-II
+(engine speed, coolant temperature…) or from the service manual (section EC, "CONSULT-II Function",
+"Reference Value in Data Monitor").
+
+### 11.1 Probe (one button, read-only)
+
+| # | Bytes | What for | Source |
+|---|---|---|---|
+| C-1 | fast init, then `81` with header `81 10 FC`; if no answer, once more from `F1` (our choice: the OBD tester address) | Start a session with the ECM | [14230-2][NISPROG] |
+| C-2 | `1A 81` | ECU ID | [NISPROG] |
+| C-3 | `1A 80`…`1A 9F` | Other identification records | [14230-3] |
+| C-4 | `21 00`…`21 FF`, each once | Which local identifiers exist, their length and content | [14230-3] |
+| C-5 | `82` | End the session | [14230-3] |
+
+Each answer (positive, `7F` with its code, or none) goes into the exchange log and a report file.
+The probe runs twice: engine at idle, warm; then at about 2500 rpm. Values that move with the OBD
+values in step are candidates; nothing is shown in the UI as a named value until it is matched.
+
+### 11.2 Not sent, also in stage 3
+
+`10` (diagnostic session change), `11` (ECU reset), `14` (clear codes), `23` (memory read by
+address: needs ROM-specific addresses), `27` (security access), `2C` and Nissan `AC` (define an
+identifier), `2E`/`3B`/`3D` (writes), `30` (actuator control), `31`–`33` (routines), `34`–`37`
+(programming). Active tests from the manual ("ACTIVE TEST") come only after their own specification
+and the owner's approval.
+
+### 11.3 Not used as a source
+
+NissECU (github.com/MichShav/NissECU): its "Consult-II" is the Consult I command set (`FF FF EF`,
+`5A`, `D0`) with register scales that cite nothing; it does not match [NISPROG] or [SCANTECH].
