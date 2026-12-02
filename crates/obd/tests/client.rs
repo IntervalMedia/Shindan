@@ -493,7 +493,7 @@ fn consult_probe_reports_silence() {
 
 #[test]
 fn ecu_id_as_the_fx35_ecm_sends_it() {
-    // 2026-12-02, docs/protocol.md §11.4: `1A 81 -> 5A 31 43 47 30 37 31`.
+    // 2026-12-02, docs/protocol.md §11.3: `1A 81 -> 5A 31 43 47 30 37 31`.
     let probe = consult::Probe {
         tester: Some(0xFC),
         key_bytes: Some([0x5D, 0x8F]),

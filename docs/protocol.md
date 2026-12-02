@@ -231,7 +231,7 @@ any byte is taken only from a match with a value the car shows at the same momen
 | C-2 | `1A 81` | ECU ID | [NISPROG] |
 | C-3 | `1A 80`…`1A 9F` | Other identification records | [14230-3] |
 | C-4 | `21 00`…`21 FF`, each once | Which local identifiers exist, their length and content | [14230-3] |
-| C-6 | `21 00 04 01`…`21 FF 04 01`, each once (approved 2026-12-02, after §11.4) | The data request in the form nisprog sends to Nissan ECMs | [NISPROG] |
+| C-6 | `21 00 04 01`…`21 FF 04 01`, each once (approved 2026-12-02, after §11.3) | The data request in the form nisprog sends to Nissan ECMs | [NISPROG] |
 | C-5 | `82` | End the session | [14230-3] |
 
 Each answer (positive, `7F` with its code, or none) goes into the exchange log and a report file
@@ -248,12 +248,7 @@ identifier), `2E`/`3B`/`3D` (writes), `30` (actuator control), `31`–`33` (rout
 (programming). Active tests from the manual ("ACTIVE TEST") come only after their own specification
 and the owner's approval.
 
-### 11.3 Not used as a source
-
-NissECU (github.com/MichShav/NissECU): its "Consult-II" is the Consult I command set (`FF FF EF`,
-`5A`, `D0`) with register scales that cite nothing; it does not match [NISPROG] or [SCANTECH].
-
-### 11.4 What the FX35 answered (2026-12-02) [FX35]
+### 11.3 What the FX35 answered (2026-12-02) [FX35]
 
 Three probes (idle cold, idle warm, rolling at 6 km/h), identical. Live data in the same session: one request every 195 ms (median).
 
