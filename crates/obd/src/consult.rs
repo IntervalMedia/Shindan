@@ -33,6 +33,8 @@ pub enum ConsultRequest {
     Identification(u8),
     /// `21 xx`: data of one local identifier.
     LocalData(u8),
+    /// `21 xx 04 01`: the same in the form nisprog uses on Nissan ECMs (C-6) [NISPROG].
+    LocalDataNissan(u8),
     /// `82`: end the session.
     Stop,
 }
@@ -43,6 +45,7 @@ impl ConsultRequest {
             ConsultRequest::EcuId => vec![0x1A, 0x81],
             ConsultRequest::Identification(x) => vec![0x1A, x],
             ConsultRequest::LocalData(x) => vec![0x21, x],
+            ConsultRequest::LocalDataNissan(x) => vec![0x21, x, 0x04, 0x01],
             ConsultRequest::Stop => vec![0x82],
         }
     }
@@ -51,7 +54,10 @@ impl ConsultRequest {
 /// Is this payload on the Consult II allow-list (§11.1)? StartCommunication (`81`) belongs to the
 /// wake-up and is allowed too.
 pub fn is_allowed(payload: &[u8]) -> bool {
-    matches!(payload, [0x81] | [0x1A, 0x80..=0x9F] | [0x21, _] | [0x82])
+    matches!(
+        payload,
+        [0x81] | [0x1A, 0x80..=0x9F] | [0x21, _] | [0x21, _, 0x04, 0x01] | [0x82]
+    )
 }
 
 /// What the ECU said to one request.
@@ -108,7 +114,7 @@ impl Probe {
         self.entries
             .iter()
             .filter_map(|e| match (&e.request[..], &e.reply) {
-                ([0x21, id], Reply::Positive(d)) => Some((*id, d.len())),
+                ([0x21, id, ..], Reply::Positive(d)) => Some((*id, d.len())),
                 _ => None,
             })
             .collect()
@@ -182,6 +188,7 @@ pub fn probe<L: Link>(
             .map(ConsultRequest::Identification),
     );
     list.extend((0x00..=0xFF).map(ConsultRequest::LocalData));
+    list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
     list.push(ConsultRequest::Stop);
     let total = list.len();
     for (i, r) in list.into_iter().enumerate() {
@@ -235,6 +242,7 @@ mod tests {
             &[0x1A, 0x9F],
             &[0x21, 0x00],
             &[0x21, 0xFF],
+            &[0x21, 0x81, 0x04, 0x01],
             &[0x82],
         ] {
             assert!(is_allowed(ok), "{ok:02X?}");
@@ -245,6 +253,9 @@ mod tests {
             &[0x14, 0xFF, 0x00], // clear codes
             &[0x1A, 0x7F],
             &[0x1A, 0xA0],
+            &[0x21, 0x81, 0x04],
+            &[0x21, 0x81, 0x04, 0x02],
+            &[0x21, 0x81, 0x00, 0x00, 0x00],
             &[0x21],
             &[0x23, 0x00, 0x00, 0x00, 0x10], // memory by address
             &[0x27, 0x01],                   // security access

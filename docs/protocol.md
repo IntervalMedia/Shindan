@@ -36,7 +36,7 @@ Sources:
   EC-123…EC-134 (CONSULT-II functions and data monitor), EC-125 (CONSULT-II converter), EC-135/136
   (generic scan tool: ISO 9141, modes), EC-138 (reference values), EC-144 (specification values).
   The manual's text is not copied into this repository.
-- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `fixtures/fx35/`.
+- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU), 2026-12-02. The raw logs stay with the owner; one idle recording is in `fixtures/fx35/`.
   First connection 2026-12-02, results in §10.
 
 ## 1. Physical link
@@ -183,7 +183,7 @@ each with its page number.
 
 ## 10. Infiniti FX35 S50 2003 (VQ35DE) — what the car showed [FX35]
 
-First connection 2026-12-02, engine at idle and warming up; `fixtures/fx35/2026-12-02`.
+First connection 2026-12-02, engine at idle and warming up.
 
 | Item | Value |
 |---|---|
@@ -201,7 +201,7 @@ First connection 2026-12-02, engine at idle and warming up; `fixtures/fx35/2026-
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-5) was approved by the owner on 2026-12-02 and is on the allow-list
+Stage 3. The probe below (C-1…C-6) was approved by the owner on 2026-12-02 and is on the allow-list
 (`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
 checks every byte it sends.
 
@@ -231,6 +231,7 @@ any byte is taken only from a match with a value the car shows at the same momen
 | C-2 | `1A 81` | ECU ID | [NISPROG] |
 | C-3 | `1A 80`…`1A 9F` | Other identification records | [14230-3] |
 | C-4 | `21 00`…`21 FF`, each once | Which local identifiers exist, their length and content | [14230-3] |
+| C-6 | `21 00 04 01`…`21 FF 04 01`, each once (approved 2026-12-02, after §11.4) | The data request in the form nisprog sends to Nissan ECMs | [NISPROG] |
 | C-5 | `82` | End the session | [14230-3] |
 
 Each answer (positive, `7F` with its code, or none) goes into the exchange log and a report file
@@ -254,7 +255,7 @@ NissECU (github.com/MichShav/NissECU): its "Consult-II" is the Consult I command
 
 ### 11.4 What the FX35 answered (2026-12-02) [FX35]
 
-Three probes, identical; `fixtures/fx35/2026-12-02-consult`.
+Three probes (idle cold, idle warm, rolling at 6 km/h), identical. Live data in the same session: one request every 195 ms (median).
 
 | Request | Answer |
 |---|---|

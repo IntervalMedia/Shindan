@@ -293,7 +293,7 @@ fn no_echo_and_no_answer_points_at_the_cable() {
     }
 }
 
-// --- What the FX35 2003 showed on the first run (fixtures/fx35/2026-12-02) ---------------------
+// --- What the FX35 2003 showed on the first run (docs/protocol.md §10) ---------------------
 
 fn fx35() -> Client<SimEcu> {
     // A short end-of-message silence on purpose: answers must end by their known length (K-7),
@@ -453,7 +453,16 @@ fn consult_probe_sends_only_its_list_and_obd_comes_back() {
             probe.entries.last().map(|e| &e.reply),
             Some(&Reply::Positive(vec![0xC2]))
         );
-        assert!(probe.to_text().contains("21 10 -> 61 10"), "{}", probe.to_text());
+        assert!(
+            probe.to_text().contains("21 10 04 01 -> 61 10"),
+            "{}",
+            probe.to_text()
+        );
+        assert!(
+            probe.to_text().contains("21 10 -> 7F 21 12"),
+            "{}",
+            probe.to_text()
+        );
         // Every byte of the probe is on the Consult II list, addressed to the ECM from FC.
         let sim = client.link_mut();
         let sent: Vec<Vec<u8>> = sim.received[before..].to_vec();
@@ -484,7 +493,7 @@ fn consult_probe_reports_silence() {
 
 #[test]
 fn ecu_id_as_the_fx35_ecm_sends_it() {
-    // 2026-12-02, fixtures/fx35/2026-12-02-consult: `1A 81 -> 5A 31 43 47 30 37 31`.
+    // 2026-12-02, docs/protocol.md §11.4: `1A 81 -> 5A 31 43 47 30 37 31`.
     let probe = consult::Probe {
         tester: Some(0xFC),
         key_bytes: Some([0x5D, 0x8F]),

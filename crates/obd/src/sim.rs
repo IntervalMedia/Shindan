@@ -103,7 +103,7 @@ impl SimConfig {
     }
 
     /// What the engine ECU of an Infiniti FX35 S50 2003 (VQ35DE) showed on 2026-12-02
-    /// (`fixtures/fx35/2026-12-02`): ISO 9141-2 only, key bytes `08 08`, address `10`, these PIDs,
+    /// (`docs/protocol.md` §10): ISO 9141-2 only, key bytes `08 08`, address `10`, these PIDs,
     /// no VIN, two calibration IDs, answer bytes 16 ms apart. The engine values stay the
     /// simulator's own; CVNs were not read, so the simulator reports none.
     pub fn fx35_2003() -> Self {
@@ -614,7 +614,8 @@ impl SimEcu {
                 m.extend(c.ecu_id.bytes());
                 vec![m]
             }
-            [0x21, id] if c.local_ids.contains(&id) => {
+            // Made up: answers only the four-byte form (C-6); the FX35 refused the short one.
+            [0x21, id, 0x04, 0x01] if c.local_ids.contains(&id) => {
                 // Engine speed, coolant and a counter, packed in made-up ways per identifier.
                 let rpm = self.engine(0x0C).unwrap_or_default();
                 let ect = self.engine(0x05).unwrap_or_default();

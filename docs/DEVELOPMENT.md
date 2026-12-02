@@ -12,8 +12,9 @@
    `docs/protocol.md`. What is not confirmed is marked so in the code and in the UI, together with
    the way to check it. Reference values come only from the service manual, with the page.
 3. **Every rule in `docs/protocol.md` has a test** against the simulator (`crates/*/tests`).
-4. **Recordings are evidence.** Data from the car goes into `fixtures/`, with conditions in its
-   README, and gets a test.
+4. **Recordings are evidence, kept private.** What a car session showed goes into
+   `docs/protocol.md` with its conditions and into the simulator profile, and gets a test. Raw logs
+   and recordings stay with the owner; `fixtures/` holds only the minimum a test reads.
 5. **No network.** The program never goes online; `scripts/no-network.mjs` checks this on every build.
 6. **Own code only.** Other projects (for example GPL-licensed tools) may be read for facts about
    the protocol; their code is not copied.
@@ -27,7 +28,7 @@
 | `src-tauri` | Desktop app backend: COM port, demo simulator, worker thread, files |
 | `ui` | Interface (React + TypeScript), Russian, English and Japanese |
 | `assets` | Emblem (source and transparent version used for the icons) |
-| `fixtures/` | Recordings from the car |
+| `fixtures/` | The one car recording the tests read |
 | `docs/` | Protocol specification, recording format, these notes |
 
 ## Commands

@@ -2,7 +2,7 @@
 
 use obd::recording;
 
-const FX35_IDLE: &str = include_str!("../../../fixtures/fx35/2026-12-02/idle.shrec");
+const FX35_IDLE: &str = include_str!("../../../fixtures/fx35/idle-2026-12-02.shrec");
 
 #[test]
 fn fx35_idle_recording_loads() {

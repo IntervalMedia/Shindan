@@ -1,8 +1,8 @@
-# Recordings from the car
+# Data from the car
 
-One folder per car and date, with a README: car, engine, cable, conditions, files, findings.
+Only what the tests need: one short live data recording of the Infiniti FX35 S50 2003 (VQ35DE)
+at idle, 2026-12-02 (`fx35/idle-2026-12-02.shrec`, read by `crates/obd/tests/fixtures.rs`).
 
-| Folder | Car | What |
-|---|---|---|
-| [`fx35/2026-12-02`](fx35/2026-12-02) | Infiniti FX35 S50 2003, VQ35DE | First connection: protocol, PIDs, mode 09, idle live data |
-| [`fx35/2026-12-02-consult`](fx35/2026-12-02-consult) | Infiniti FX35 S50 2003, VQ35DE | Clearing codes, Consult II probe, live data at 195 ms per request |
+Exchange logs, program logs, probe reports and other recordings stay with the car's owner and are
+not published. What they showed is written down in `docs/protocol.md` §10 and §11.4, and the
+simulator profile `SimConfig::fx35_2003` reproduces it for the tests.
