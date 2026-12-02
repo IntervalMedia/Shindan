@@ -608,13 +608,13 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6) or "cids" (C-7).
+/// `kind`: "short" (C-1…C-6), "cids" (C-7) or "define" (C-8).
 #[tauri::command]
 pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
-    let kind = if kind == "cids" {
-        consult::Kind::Cids
-    } else {
-        consult::Kind::Short
+    let kind = match kind.as_str() {
+        "cids" => consult::Kind::Cids,
+        "define" => consult::Kind::Define,
+        _ => consult::Kind::Short,
     };
     ask(state, move |reply| Cmd::Probe(kind, reply)).await?
 }
@@ -628,6 +628,7 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
     let what = match kind {
         consult::Kind::Short => "probe",
         consult::Kind::Cids => "CID probe",
+        consult::Kind::Define => "AC probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what} (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -679,7 +680,11 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
     let name = format!(
         "{}{}.txt",
         Local::now().format("%Y-%m-%d %H-%M-%S"),
-        if kind == consult::Kind::Cids { " CID" } else { "" }
+        match kind {
+            consult::Kind::Short => "",
+            consult::Kind::Cids => " CID",
+            consult::Kind::Define => " AC",
+        }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
     std::fs::write(&path, text).map_err(|e| ui_error("files", e.to_string()))?;

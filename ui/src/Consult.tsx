@@ -13,13 +13,13 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState<"short" | "cids" | null>(null);
+  const [running, setRunning] = useState<"short" | "cids" | "define" | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async (kind: "short" | "cids") => {
+  const run = async (kind: "short" | "cids" | "define") => {
     onError(null);
     setResult(null);
     setProgress(null);
@@ -51,6 +51,9 @@ export function Consult({ t, live, onError }: Props) {
         <button className="secondary" onClick={() => run("cids")} disabled={!!running || live} title={t.consult.cidHint}>
           {running === "cids" ? t.consult.running : t.consult.runCids}
         </button>
+        <button className="secondary" onClick={() => run("define")} disabled={!!running || live} title={t.consult.defineHint}>
+          {running === "define" ? t.consult.running : t.consult.runDefine}
+        </button>
         {live && <span className="muted">{t.consult.stopLive}</span>}
         {running && (
           <span className="consult-progress">
@@ -66,7 +69,7 @@ export function Consult({ t, live, onError }: Props) {
           <b>
             {!result.answered
               ? t.consult.silent
-              : result.file.includes("CID")
+              : result.file.includes("CID") || result.file.includes(" AC")
                 ? t.consult.answeredCids(result.ecuId, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>

@@ -166,7 +166,7 @@ export interface Backend {
   /// Mode 04, only after the user confirmed.
   clearCodes(): Promise<ClearInfo>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
-  consultProbe(kind: "short" | "cids"): Promise<ProbeInfo>;
+  consultProbe(kind: "short" | "cids" | "define"): Promise<ProbeInfo>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
   startLive(pids: number[], record: boolean): Promise<string | null>;
   stopLive(): Promise<string | null>;

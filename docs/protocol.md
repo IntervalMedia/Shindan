@@ -194,7 +194,7 @@ What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules abo
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-6) and the CID probe (C-7, §11.4) were approved by the owner on 2026-12-02 and is on the allow-list
+Stage 3. The probe below (C-1…C-6) the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02 and is on the allow-list
 (`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
 checks every byte it sends.
 
@@ -285,7 +285,7 @@ session ends or the ignition goes off, **unconfirmed**). It writes nothing to th
 moves nothing in the car. Field type `83` (a memory address [NISPROG]) stays forbidden: it reads
 memory by address, which needs a ROM map we do not have.
 
-**Draft, not on the allow-list, awaiting approval:**
+**Approved 2026-12-02, on the allow-list since 0.7.0:**
 
 | # | Bytes | What for | Source |
 |---|---|---|---|

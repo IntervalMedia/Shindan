@@ -539,3 +539,31 @@ fn cid_probe_reads_the_answered_ones_three_times() {
         assert!(consult::is_allowed(p), "sent {p:02X?}");
     }
 }
+
+#[test]
+fn define_probe_defines_then_reads_identifier_81() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Define,
+        &mut |_, _| {},
+    )
+    .expect("probe");
+    assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
+    let text = probe.to_text();
+    assert!(text.contains("AC 81 02 11 01 -> EC 81"), "{text}");
+    assert!(text.contains("21 81 04 01 -> 61 81"), "{text}");
+    // A read only ever follows an accepted definition.
+    let sent: Vec<Vec<u8>> = client.link_mut().received[before..].to_vec();
+    for (i, p) in sent.iter().enumerate() {
+        assert!(consult::is_allowed(p), "sent {p:02X?}");
+        if p[..] == [0x21, 0x81, 0x04, 0x01] {
+            assert_eq!(sent[i - 1][..3], [0xAC, 0x81, 0x02]);
+        }
+    }
+    let reads = sent.iter().filter(|p| p[..] == [0x21, 0x81, 0x04, 0x01]).count();
+    assert_eq!(reads, 6, "two CIDs, three reads each");
+}

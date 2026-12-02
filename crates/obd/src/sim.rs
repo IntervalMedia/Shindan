@@ -186,6 +186,8 @@ pub struct SimEcu {
     state: State,
     /// Session opened by a physical fast init (Consult II): the tester address it came from.
     consult_peer: Option<u8>,
+    /// The CID put into identifier `81` by `AC` (C-8).
+    consult_defined: Option<u16>,
     last_request: Duration,
     /// Every payload the ECU received, wake-up included: the allow-list test reads this.
     pub received: Vec<Vec<u8>>,
@@ -209,6 +211,7 @@ impl SimEcu {
             tx_start: Duration::ZERO,
             state: State::Idle,
             consult_peer: None,
+            consult_defined: None,
             last_request: Duration::ZERO,
             received: Vec::new(),
             wire: Vec::new(),
@@ -630,6 +633,15 @@ impl SimEcu {
             }
             [0x22, hi, lo] if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) => {
                 let mut m = vec![0x62, hi, lo];
+                m.extend(self.engine(0x0C).unwrap_or_default());
+                vec![m]
+            }
+            [0xAC, 0x81, 0x02, hi, lo] if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) => {
+                self.consult_defined = Some(u16::from(hi) << 8 | u16::from(lo));
+                vec![vec![0xEC, 0x81]]
+            }
+            [0x21, 0x81, 0x04, 0x01] if self.consult_defined.is_some() => {
+                let mut m = vec![0x61, 0x81];
                 m.extend(self.engine(0x0C).unwrap_or_default());
                 vec![m]
             }

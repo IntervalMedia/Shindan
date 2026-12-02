@@ -189,7 +189,7 @@ export const mockBackend: Backend = {
       listeners.probe.forEach((f) => f({ done, total: 290 }));
       await wait(60);
     }
-    return kind === "cids"
+    return kind !== "short"
       ? { file: "2026-12-01 12-10-00 CID.txt", answered: true, ecuId: "SIM01", localIds: 0, cids: 2 }
       : { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3, cids: 0 };
   },

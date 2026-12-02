@@ -37,6 +37,11 @@ pub enum ConsultRequest {
     LocalDataNissan(u8),
     /// `22 hh ll`: one common identifier, `1000`…`15FF` (C-7) [RRFORUM].
     CommonData(u16),
+    /// `AC 81 02 hh ll`: put one common identifier into identifier `81` (C-8) [RRFORUM][PCCAR].
+    /// The ECU keeps this in RAM; nothing is written to its memory.
+    Define(u16),
+    /// `21 81 04 01`: read identifier `81` after [`ConsultRequest::Define`] (C-8).
+    ReadDefined,
     /// `82`: end the session.
     Stop,
 }
@@ -49,6 +54,8 @@ impl ConsultRequest {
             ConsultRequest::LocalData(x) => vec![0x21, x],
             ConsultRequest::LocalDataNissan(x) => vec![0x21, x, 0x04, 0x01],
             ConsultRequest::CommonData(x) => vec![0x22, (x >> 8) as u8, x as u8],
+            ConsultRequest::Define(x) => vec![0xAC, 0x81, 0x02, (x >> 8) as u8, x as u8],
+            ConsultRequest::ReadDefined => vec![0x21, 0x81, 0x04, 0x01],
             ConsultRequest::Stop => vec![0x82],
         }
     }
@@ -59,7 +66,13 @@ impl ConsultRequest {
 pub fn is_allowed(payload: &[u8]) -> bool {
     matches!(
         payload,
-        [0x81] | [0x1A, 0x80..=0x9F] | [0x21, _] | [0x21, _, 0x04, 0x01] | [0x22, 0x10..=0x15, _] | [0x82]
+        [0x81]
+            | [0x1A, 0x80..=0x9F]
+            | [0x21, _]
+            | [0x21, _, 0x04, 0x01]
+            | [0x22, 0x10..=0x15, _]
+            | [0xAC, 0x81, 0x02, 0x10..=0x15, _]
+            | [0x82]
     )
 }
 
@@ -129,7 +142,9 @@ impl Probe {
             .entries
             .iter()
             .filter_map(|e| match (&e.request[..], &e.reply) {
-                ([0x22, hi, lo], Reply::Positive(_)) => Some(u16::from(*hi) << 8 | u16::from(*lo)),
+                ([0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo], Reply::Positive(_)) => {
+                    Some(u16::from(*hi) << 8 | u16::from(*lo))
+                }
                 _ => None,
             })
             .collect();
@@ -207,6 +222,8 @@ pub enum Kind {
     /// C-7: common identifiers `1000`…`15FF`, three to four minutes. The ones that answer are
     /// read twice more, so values that move show it in one report.
     Cids,
+    /// C-8: the same identifiers through `AC 81 02 hh ll` + `21 81 04 01`, six to eight minutes.
+    Define,
 }
 
 /// Common identifiers of C-7.
@@ -262,13 +279,14 @@ pub fn probe_kind<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
         Kind::Cids => list.extend(CIDS.map(ConsultRequest::CommonData)),
+        Kind::Define => list.extend(CIDS.map(ConsultRequest::Define)),
     }
     let total = list.len() + 1;
     let mut done = 0;
     let mut answered = Vec::new();
     for r in list {
-        let positive = send(bus, &mut out, r)?;
-        if positive && matches!(r, ConsultRequest::CommonData(_)) {
+        let positive = read(bus, &mut out, r)?;
+        if positive && matches!(r, ConsultRequest::CommonData(_) | ConsultRequest::Define(_)) {
             answered.push(r);
         }
         done += 1;
@@ -277,7 +295,7 @@ pub fn probe_kind<L: Link>(
     // Answered CIDs twice more: whether they move shows in the same report.
     let total = total + answered.len() * 2;
     for r in answered.iter().chain(answered.iter()) {
-        send(bus, &mut out, *r)?;
+        read(bus, &mut out, *r)?;
         done += 1;
         progress(done, total);
     }
@@ -285,6 +303,16 @@ pub fn probe_kind<L: Link>(
     progress(total, total);
     bus.close();
     Ok(out)
+}
+
+/// One value: the request itself, or for C-8 the definition and, if the ECU took it, the read of
+/// identifier `81`. True if the value came back.
+fn read<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline::Result<bool> {
+    let positive = send(bus, out, r)?;
+    if positive && matches!(r, ConsultRequest::Define(_)) {
+        return send(bus, out, ConsultRequest::ReadDefined);
+    }
+    Ok(positive)
 }
 
 /// One request of the probe; true if the answer was positive.
@@ -340,6 +368,8 @@ mod tests {
             &[0x21, 0x81, 0x04, 0x01],
             &[0x22, 0x10, 0x00],
             &[0x22, 0x15, 0xFF],
+            &[0xAC, 0x81, 0x02, 0x11, 0x01],
+            &[0xAC, 0x81, 0x02, 0x15, 0xFF],
             &[0x82],
         ] {
             assert!(is_allowed(ok), "{ok:02X?}");
@@ -351,6 +381,11 @@ mod tests {
             &[0x1A, 0x7F],
             &[0x1A, 0xA0],
             &[0x22, 0x0F, 0xFF],
+            &[0xAC, 0x81, 0x83, 0x00, 0x00, 0x00, 0x00],
+            &[0xAC, 0x81, 0x02, 0x11, 0x01, 0x02, 0x11, 0x02],
+            &[0xAC, 0x82, 0x02, 0x11, 0x01],
+            &[0xAC, 0x81, 0x02, 0x16, 0x00],
+            &[0xAC, 0x81],
             &[0x22, 0x16, 0x00],
             &[0x22, 0x11],
             &[0x22, 0x11, 0x01, 0x00],
