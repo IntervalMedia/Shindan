@@ -88,8 +88,11 @@ export function Trends(props: Props) {
   };
 
   const winMs = win * 60_000;
-  const duration = Math.max(now, winMs);
-  const view: [number, number] = frozen ?? [Math.max(0, now - winMs), Math.max(now, winMs)];
+  const duration = Math.max(now, 2000);
+  // "Now" stays at the right edge. Until there is a full window of history, the charts show what
+  // there is across the whole width.
+  const first = Math.min(now, ...[...history.values()].map((s) => s.t[0] ?? now));
+  const view: [number, number] = frozen ?? [Math.max(now - winMs, Math.min(first, now - 10_000)), Math.max(now, 2000)];
   const unitOf = (id: string) => unitName(t, chartable.find((x) => x.id === id)?.unit ?? "");
   const seriesOf = (id: string): Series => history.get(id) ?? { id, unit: "", t: [], v: [] };
   const lanes: Lane[] = [];
@@ -100,8 +103,8 @@ export function Trends(props: Props) {
     if (id2) lane.second = { series: seriesOf(id2), compare: refSeries(id2), name: paramName(t, id2), unit: unitOf(id2) };
     lanes.push(lane);
   }
-  // Fit the charts into the window: the bars above take about 330 px.
-  const laneHeight = Math.round(Math.min(360, Math.max(90, (window.innerHeight - 420) / Math.max(1, lanes.length))));
+  // Tall enough to read; with many charts the page scrolls.
+  const laneHeight = lanes.length <= 2 ? 220 : 150;
   const started = history.size > 0;
 
   return (
@@ -194,9 +197,10 @@ export function Trends(props: Props) {
           marks={marks}
           codeTimes={[]}
           view={view}
-          onView={setFrozen}
+          // Brought back to the present at the same width: follow again.
+          onView={(v) => setFrozen(v[1] >= now - 1000 && Math.abs(v[1] - v[0] - winMs) < 1000 ? null : v)}
           laneHeight={laneHeight}
-          scale
+          nav={t.chart}
           compareColor="grey"
           idleAt={frozen ? undefined : now}
         />

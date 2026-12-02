@@ -1355,3 +1355,41 @@ button.primary.danger {
   background: var(--accent);
   color: #fff;
 }
+
+/* Overview strip and zoom buttons under a chart */
+.chart-overview {
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.chart-overview canvas {
+  display: block;
+  cursor: grab;
+}
+.chart-overview canvas:active {
+  cursor: grabbing;
+}
+.chart-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.chart-zoom button {
+  min-width: 30px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chart-zoom button:hover {
+  border-color: var(--main);
+}
+.chart-hint {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}

@@ -1,7 +1,7 @@
 // Stacked time chart for recordings: one lane per param on a shared time axis, marks across
 // all lanes. Canvas, so hour-long recordings stay smooth.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Series } from "./api";
 import { clock, formatValue } from "./format";
@@ -36,8 +36,12 @@ interface Props {
   print?: boolean;
   /// Lane height in px (default 76); the live charts use taller lanes.
   laneHeight?: number;
-  /// Print each lane's visible min and max at its right edge.
+  /// Print each lane's visible min and max at its right edge (default: on).
   scale?: boolean;
+  /// Labels for the zoom buttons over the overview strip; without them there are no buttons.
+  nav?: { zoomIn: string; zoomOut: string; all: string; hint: string };
+  /// The strip with the whole time range under the chart (default: on).
+  overview?: boolean;
   /// Colour of the compared line: red for a compared recording, grey for a reference.
   compareColor?: "red" | "grey";
   /// Time whose values the labels show when the cursor is not over the chart (default: right edge).
@@ -69,11 +73,13 @@ function niceStep(spanMs: number, px: number): number {
   return steps.find((s) => s >= target) ?? 3_600_000;
 }
 
-export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, view, onView, print, laneHeight, scale, compareColor = "red", idleAt }: Props) {
+export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, view, onView, print, laneHeight, scale = true, compareColor = "red", idleAt, nav, overview = true }: Props) {
   const LANE_H = laneHeight ?? DEFAULT_LANE_H;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(800);
+  // Room on the right for the scale values, so they never cover the newest data.
+  const plotW = scale ? Math.max(100, width - 52) : width;
   const [hover, setHover] = useState<number | null>(null);
   const drag = useRef<{ x: number; view: [number, number] } | null>(null);
   const height = lanes.length * LANE_H + AXIS_H;
@@ -88,8 +94,8 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
     return () => ro.disconnect();
   }, []);
 
-  const xOf = useCallback((t: number) => ((t - t0) / (t1 - t0)) * width, [t0, t1, width]);
-  const tOf = useCallback((x: number) => t0 + (x / width) * (t1 - t0), [t0, t1, width]);
+  const xOf = useCallback((t: number) => ((t - t0) / (t1 - t0)) * plotW, [t0, t1, plotW]);
+  const tOf = useCallback((x: number) => t0 + (x / plotW) * (t1 - t0), [t0, t1, plotW]);
 
   const clamp = useCallback(
     (a: number, b: number): [number, number] => {
@@ -143,11 +149,24 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
     const cmpColor = compareColor === "grey" ? css("--ref") : red;
     g.clearRect(0, 0, width, height);
 
+    // A scale value at the right edge, on a patch of background so lines do not run through it.
+    const tag = (text: string, y: number, color: string) => {
+      const w = g.measureText(text).width;
+      g.fillStyle = card;
+      g.globalAlpha = 0.85;
+      g.fillRect(width - w - 10, y - 8, w + 8, 16);
+      g.globalAlpha = 1;
+      g.fillStyle = color;
+      g.textAlign = "right";
+      g.fillText(text, width - 6, y);
+      g.textAlign = "left";
+    };
+
     // Time grid.
-    const step = niceStep(t1 - t0, width);
+    const step = niceStep(t1 - t0, plotW);
     g.font = "12px " + css("--font-num");
     g.textBaseline = "middle";
-    for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+    for (let t = Math.max(0, Math.ceil(t0 / step) * step); t <= t1; t += step) {
       const x = Math.round(xOf(t)) + 0.5;
       g.strokeStyle = line;
       g.beginPath();
@@ -179,7 +198,7 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
         g.lineJoin = "round";
         g.beginPath();
         const n = r.i1 - r.i0 + 1;
-        if (n > width * 2) {
+        if (n > plotW * 2) {
           // Min/max per pixel column.
           let col = -1, mn = 0, mx = 0;
           for (let i = r.i0; i <= r.i1; i++) {
@@ -224,22 +243,16 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
         plot(second.series, r.c, orange, 1.6);
         if (scale && r.c && !r.shared) {
           const pad = ((r.hi2 - r.lo2) / 1.2) * 0.1;
-          g.fillStyle = orange;
-          g.textAlign = "right";
-          g.fillText(formatValue(second.series.id, r.hi2 - pad), width - 6, y0 + 26);
-          g.fillText(formatValue(second.series.id, r.lo2 + pad), width - 6, y0 + LANE_H - 26);
-          g.textAlign = "left";
+          tag(formatValue(second.series.id, r.hi2 - pad), y0 + 26, orange);
+          tag(formatValue(second.series.id, r.lo2 + pad), y0 + LANE_H - 26, orange);
         }
         yOf = primary;
       }
       g.lineWidth = 1;
       if (scale && r.a) {
         const pad = (r.hi - r.lo) / 1.2 * 0.1;
-        g.fillStyle = muted;
-        g.textAlign = "right";
-        g.fillText(formatValue(series.id, r.hi - pad), width - 6, y0 + 12);
-        g.fillText(formatValue(series.id, r.lo + pad), width - 6, y0 + LANE_H - 12);
-        g.textAlign = "left";
+        tag(formatValue(series.id, r.hi - pad), y0 + 12, muted);
+        tag(formatValue(series.id, r.lo + pad), y0 + LANE_H - 12, muted);
       }
     });
 
@@ -248,7 +261,7 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
     g.strokeStyle = red;
     for (const m of marks) {
       const x = Math.round(xOf(m.t)) + 0.5;
-      if (x < 0 || x > width) continue;
+      if (x < 0 || x > plotW) continue;
       g.beginPath();
       g.moveTo(x, 0);
       g.lineTo(x, height - AXIS_H);
@@ -258,7 +271,7 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
     g.globalAlpha = 0.6;
     for (const m of compareMarks) {
       const x = Math.round(xOf(m.t)) + 0.5;
-      if (x < 0 || x > width) continue;
+      if (x < 0 || x > plotW) continue;
       g.beginPath();
       g.moveTo(x, 0);
       g.lineTo(x, height - AXIS_H);
@@ -269,7 +282,7 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
     g.fillStyle = red;
     for (const t of codeTimes) {
       const x = xOf(t);
-      if (x < 0 || x > width) continue;
+      if (x < 0 || x > plotW) continue;
       g.beginPath();
       g.moveTo(x, height - AXIS_H);
       g.lineTo(x - 5, height - 4);
@@ -285,21 +298,36 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
       g.lineTo(x, height - AXIS_H);
       g.stroke();
     }
-  }, [lanes, ranges, width, height, t0, t1, hover, marks, compareMarks, codeTimes, xOf, print, LANE_H, scale, compareColor]);
+  }, [lanes, ranges, width, plotW, height, t0, t1, hover, marks, compareMarks, codeTimes, xOf, print, LANE_H, scale, compareColor]);
 
-  // Wheel zoom needs a non-passive listener.
+  // The plain wheel scrolls the page as everywhere else. Ctrl + wheel (and a touchpad pinch, which
+  // comes as Ctrl + wheel) zooms; Shift + wheel and sideways touchpad swipes move along time.
+  // Needs a non-passive listener.
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const at = tOf(e.offsetX);
+        const k = Math.exp(e.deltaY * 0.0015);
+        onView(clamp(at - (at - t0) * k, at + (t1 - at) * k));
+        return;
+      }
+      const dx = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+      if (!dx) return;
       e.preventDefault();
-      const at = tOf(e.offsetX);
-      const k = Math.exp(e.deltaY * 0.0015);
-      onView(clamp(at - (at - t0) * k, at + (t1 - at) * k));
+      const dt = (dx / plotW) * (t1 - t0);
+      onView(clamp(t0 + dt, t1 + dt));
     };
     c.addEventListener("wheel", onWheel, { passive: false });
     return () => c.removeEventListener("wheel", onWheel);
-  }, [tOf, t0, t1, clamp, onView]);
+  }, [tOf, t0, t1, clamp, onView, plotW]);
+
+  const zoom = (k: number) => {
+    const mid = (t0 + t1) / 2;
+    onView(clamp(mid - ((t1 - t0) * k) / 2, mid + ((t1 - t0) * k) / 2));
+  };
 
   const hoverT = hover === null ? null : tOf(hover);
 
@@ -318,12 +346,30 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
           const x = e.nativeEvent.offsetX;
           setHover(x);
           if (drag.current) {
-            const dt = ((drag.current.x - x) / width) * (drag.current.view[1] - drag.current.view[0]);
+            const dt = ((drag.current.x - x) / plotW) * (drag.current.view[1] - drag.current.view[0]);
             onView(clamp(drag.current.view[0] + dt, drag.current.view[1] + dt));
           }
         }}
         onDoubleClick={() => onView(clamp(0, durationMs))}
       />
+      {!print && overview && (
+        <Overview lanes={lanes} durationMs={durationMs} view={view} width={width} onMove={(a, b) => onView(clamp(a, b))}>
+          {nav && (
+            <span className="chart-zoom">
+              <button onClick={() => zoom(2)} title={nav.zoomOut} aria-label={nav.zoomOut}>
+                −
+              </button>
+              <button onClick={() => zoom(0.5)} title={nav.zoomIn} aria-label={nav.zoomIn}>
+                +
+              </button>
+              <button onClick={() => onView(clamp(0, durationMs))} title={nav.all}>
+                {nav.all}
+              </button>
+              <span className="chart-hint">{nav.hint}</span>
+            </span>
+          )}
+        </Overview>
+      )}
       {lanes.map(({ series, compare, name, unit, second }, k) => {
         const at = (s: Series | undefined) => {
           if (!s || s.t.length === 0) return undefined;
@@ -358,20 +404,124 @@ export function Chart({ lanes, durationMs, marks, compareMarks = [], codeTimes, 
           </div>
         );
       })}
-      {marks.map((m, k) => {
-        const x = xOf(m.t);
-        if (x < 0 || x > width) return null;
-        return (
-          <span key={k} className="mark-label" style={{ left: x + 4, top: height - AXIS_H - 22 }}>
-            {m.text}
-          </span>
-        );
-      })}
+      {(() => {
+        // Marks close together go on separate rows so their labels do not cover each other.
+        const ends: number[] = [];
+        return marks.map((m, k) => {
+          const x = xOf(m.t);
+          if (x < 0 || x > plotW) return null;
+          let row = ends.findIndex((end) => end < x);
+          if (row < 0) row = ends.length < 4 ? ends.length : 0;
+          ends[row] = x + 12 + m.text.length * 6.5;
+          return (
+            <span key={k} className="mark-label" style={{ left: x + 4, top: height - AXIS_H - 22 - row * 19 }}>
+              {m.text}
+            </span>
+          );
+        });
+      })()}
       {hoverT !== null && (
-        <span className="cursor-time num" style={{ left: Math.min(hover ?? 0, width - 60) + 4 }}>
+        <span className="cursor-time num" style={{ left: Math.min(hover ?? 0, width - 60) + 4, top: height - AXIS_H - 20, bottom: "auto" }}>
           {clock(hoverT)}
         </span>
       )}
+    </div>
+  );
+}
+
+const OVERVIEW_H = 34;
+
+/// The whole time range in one strip under the chart, with the part shown above as a window: drag
+/// the window to move along time, click elsewhere to jump there.
+function Overview({
+  lanes,
+  durationMs,
+  view,
+  width,
+  onMove,
+  children,
+}: {
+  lanes: Lane[];
+  durationMs: number;
+  view: [number, number];
+  width: number;
+  onMove(a: number, b: number): void;
+  children?: ReactNode;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ x: number; a: number } | null>(null);
+  // Starts where the data starts: live charts keep only the last minutes.
+  const from = Math.max(0, Math.min(durationMs - MIN_SPAN, ...lanes.map((l) => l.series.t[0] ?? durationMs)));
+  const to = Math.max(durationMs, from + MIN_SPAN);
+  const xOf = (t: number) => ((t - from) / (to - from)) * width;
+  const tOf = (x: number) => from + (x / width) * (to - from);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(width * dpr);
+    c.height = Math.round(OVERVIEW_H * dpr);
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, width, OVERVIEW_H);
+    // The first lane (usually engine speed), faint: enough to see where things happen.
+    g.strokeStyle = css("--main");
+    g.globalAlpha = 0.45;
+    g.lineWidth = 1;
+    for (const { series: s } of lanes.slice(0, 1)) {
+      if (s.t.length < 2) continue;
+      let lo = Infinity, hi = -Infinity;
+      for (const v of s.v) {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+      const span = hi - lo || 1;
+      g.beginPath();
+      const step = Math.max(1, Math.floor(s.t.length / (width * 2)));
+      for (let i = 0; i < s.t.length; i += step) {
+        const x = xOf(s.t[i]), y = 4 + (1 - (s.v[i] - lo) / span) * (OVERVIEW_H - 8);
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    // The part shown above.
+    const x0 = Math.max(0, xOf(view[0])), x1 = Math.min(width, xOf(view[1]));
+    g.fillStyle = css("--main");
+    g.globalAlpha = 0.12;
+    g.fillRect(x0, 0, Math.max(3, x1 - x0), OVERVIEW_H);
+    g.globalAlpha = 1;
+    g.strokeStyle = css("--main");
+    g.lineWidth = 1.5;
+    g.strokeRect(x0 + 0.75, 0.75, Math.max(3, x1 - x0) - 1.5, OVERVIEW_H - 1.5);
+  });
+
+  const span = view[1] - view[0];
+  const moveTo = (x: number, grab: number) => {
+    const a = tOf(x) - grab;
+    onMove(a, a + span);
+  };
+  return (
+    <div className="chart-overview">
+      <canvas
+        ref={canvas}
+        style={{ width, height: OVERVIEW_H }}
+        onMouseDown={(e) => {
+          const x = e.nativeEvent.offsetX;
+          const t = tOf(x);
+          // Inside the window: keep the grab point; outside: centre the window on the click.
+          const grab = t >= view[0] && t <= view[1] ? t - view[0] : span / 2;
+          drag.current = { x, a: grab };
+          if (grab === span / 2) moveTo(x, grab);
+        }}
+        onMouseMove={(e) => drag.current && moveTo(e.nativeEvent.offsetX, drag.current.a)}
+        onMouseUp={() => (drag.current = null)}
+        onMouseLeave={() => (drag.current = null)}
+      />
+      {children}
     </div>
   );
 }

@@ -267,7 +267,7 @@ export function Live(p: Props) {
         </div>
 
         {p.live && lanes.length > 0 && (
-          <Chart lanes={lanes} durationMs={end} marks={[]} codeTimes={[]} view={[start, end]} onView={() => {}} idleAt={p.now} />
+          <Chart lanes={lanes} durationMs={end} marks={[]} codeTimes={[]} view={[start, end]} onView={() => {}} idleAt={p.now} overview={false} />
         )}
       </div>
     </div>

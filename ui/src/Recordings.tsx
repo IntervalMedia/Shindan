@@ -232,6 +232,8 @@ export function Recordings({ t, lang }: Props) {
               codeTimes={rec.codes.map(([at]) => at)}
               view={view}
               onView={setView}
+              laneHeight={96}
+              nav={t.chart}
             />
           </>
         )}
