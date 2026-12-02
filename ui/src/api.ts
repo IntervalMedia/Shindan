@@ -118,6 +118,20 @@ export interface Series {
   v: number[];
 }
 
+export interface ClearInfo {
+  /// Per ECU: `refused` null = cleared, otherwise the refusal code (0x22: conditions not correct).
+  ecus: { address: number | null; refused: number | null }[];
+  /// Codes read again right after.
+  codes: CodesInfo | null;
+}
+
+export interface ProbeInfo {
+  file: string;
+  answered: boolean;
+  ecuId: string | null;
+  localIds: number;
+}
+
 export interface LinkEvent {
   state: "lost" | "restored" | "gaveUp";
   seconds: number;
@@ -148,6 +162,11 @@ export interface Backend {
   connect(source: string, options: ConnectOptions): Promise<ConnectInfo>;
   disconnect(): Promise<string | null>;
   readCodes(): Promise<CodesInfo>;
+  /// Mode 04, only after the user confirmed.
+  clearCodes(): Promise<ClearInfo>;
+  /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
+  consultProbe(): Promise<ProbeInfo>;
+  onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
   startLive(pids: number[], record: boolean): Promise<string | null>;
   stopLive(): Promise<string | null>;
   addMark(text: string): Promise<number>;
@@ -157,7 +176,7 @@ export interface Backend {
   deleteRecording(file: string): Promise<void>;
   /// Keeps `fromMs..toMs`; the full original goes to Recordings\Deleted.
   trimRecording(file: string, fromMs: number, toMs: number): Promise<void>;
-  openFolder(which: "recordings" | "logs" | "bundles"): Promise<void>;
+  openFolder(which: "recordings" | "logs" | "bundles" | "consult"): Promise<void>;
   /// Packs all the app's files into one zip for the developer; returns its name.
   exportBundle(): Promise<string>;
   /// A line for the program log.
@@ -186,6 +205,9 @@ const tauriBackend: Backend = {
   connect: (source, options) => invoke("connect", { source, options }),
   disconnect: () => invoke("disconnect"),
   readCodes: () => invoke("read_codes"),
+  clearCodes: () => invoke("clear_codes"),
+  consultProbe: () => invoke("consult_probe"),
+  onProbeProgress: (f) => sub("probe-progress", f),
   startLive: (pids, record) => invoke("start_live", { options: { pids, record } }),
   stopLive: () => invoke("stop_live"),
   addMark: (text) => invoke("add_mark", { text }),

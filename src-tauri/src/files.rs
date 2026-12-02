@@ -15,6 +15,8 @@ use crate::session::{recording_now, ui_error, AppState, CmdResult};
 pub const RECORDINGS_DIR: &str = "Recordings";
 pub const LOGS_DIR: &str = "Exchange logs";
 pub const BUNDLES_DIR: &str = "For the developer";
+/// Reports of the Consult II probe.
+pub const CONSULT_DIR: &str = "Consult II";
 
 /// `Documents\Shindan\<sub>`, created if missing.
 pub fn app_dir(app: &AppHandle, sub: &str) -> CmdResult<PathBuf> {
@@ -190,6 +192,7 @@ pub async fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
     let sub = match which.as_str() {
         "logs" => LOGS_DIR,
         "bundles" => BUNDLES_DIR,
+        "consult" => CONSULT_DIR,
         "" => "",
         _ => RECORDINGS_DIR,
     };

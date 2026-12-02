@@ -1,21 +1,23 @@
-//! The only requests this program can send to a car.
+//! The only OBD-II requests this program can send to a car.
 //!
 //! A request is a value of [`Request`]; there is no way to send arbitrary bytes through
-//! [`crate::Client`]. Every variant only reads. Clearing codes (mode `04`), on-board test
-//! control (mode `08`, which runs tests such as the EVAP leak test) and every manufacturer
-//! service are absent on purpose. `docs/protocol.md` §5 lists the allow-list; the test
-//! `only_allowed_requests_reach_the_wire` checks every byte the simulator receives against it.
+//! [`crate::Client`]. Every variant reads, except [`Request::ClearCodes`], which the program
+//! sends only after the user confirms it (`docs/protocol.md` §5, rule O-6). On-board test control
+//! (mode `08`, which runs tests such as the EVAP leak test) and every manufacturer service are
+//! absent on purpose; Consult II has its own list in [`crate::consult`]. The test
+//! `only_allowed_requests_reach_the_wire` checks every byte the simulator receives against both.
 
 /// SAE J1979 service ("mode") numbers this program uses.
 pub mod mode {
     pub const CURRENT_DATA: u8 = 0x01;
     pub const FREEZE_FRAME: u8 = 0x02;
     pub const STORED_DTCS: u8 = 0x03;
+    pub const CLEAR_DTCS: u8 = 0x04;
     pub const PENDING_DTCS: u8 = 0x07;
     pub const VEHICLE_INFO: u8 = 0x09;
 }
 
-/// A read-only SAE J1979 request.
+/// An SAE J1979 request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Request {
     /// Mode 01: current value of a PID (`00`, `20`, … list the supported PIDs).
@@ -28,6 +30,9 @@ pub enum Request {
     PendingDtcs,
     /// Mode 09: vehicle information (`00` supported, `02` VIN, `04` calibration ID).
     VehicleInfo { info: u8 },
+    /// Mode 04: clears codes, freeze frames, test results and the readiness of every monitor.
+    /// Sent only by [`crate::Client::clear_codes`], after the user confirms (O-6).
+    ClearCodes,
 }
 
 impl Request {
@@ -39,6 +44,7 @@ impl Request {
             Request::StoredDtcs => vec![mode::STORED_DTCS],
             Request::PendingDtcs => vec![mode::PENDING_DTCS],
             Request::VehicleInfo { info } => vec![mode::VEHICLE_INFO, info],
+            Request::ClearCodes => vec![mode::CLEAR_DTCS],
         }
     }
 
@@ -56,6 +62,7 @@ pub fn is_allowed(payload: &[u8]) -> bool {
         [mode::CURRENT_DATA, _] => true,
         [mode::FREEZE_FRAME, _, _] => true,
         [mode::STORED_DTCS] | [mode::PENDING_DTCS] => true,
+        [mode::CLEAR_DTCS] => true,
         [mode::VEHICLE_INFO, info] => matches!(info, 0x00..=0x06),
         _ => false,
     }
@@ -73,6 +80,7 @@ mod tests {
             Request::StoredDtcs,
             Request::PendingDtcs,
             Request::VehicleInfo { info: 0x02 },
+            Request::ClearCodes,
         ];
         for r in all {
             assert!(is_allowed(&r.payload()), "{r:?}");
@@ -82,8 +90,8 @@ mod tests {
     #[test]
     fn writing_services_are_refused() {
         for p in [
-            &[0x04][..],         // clear fault codes
-            &[0x08, 0x01],       // on-board test control (EVAP leak test)
+            &[0x08, 0x01][..],   // on-board test control (EVAP leak test)
+            &[0x04, 0x00],       // mode 04 takes no parameters
             &[0x05, 0x01],       // not used
             &[0x06, 0x01],       // not used yet
             &[0x14, 0xFF, 0x00], // KWP2000 clear diagnostic information
@@ -93,7 +101,7 @@ mod tests {
             &[0x3B, 0x01],       // write data
             &[0x3D, 0x00],       // write memory
             &[0x10, 0x85],       // programming session
-            &[0x21, 0x01],       // Nissan Consult II read (stage 3, not in 0.1)
+            &[0x21, 0x01],       // Consult II read: only through crate::consult, to one ECU
         ] {
             assert!(!is_allowed(p), "{p:02X?}");
         }

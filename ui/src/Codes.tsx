@@ -1,4 +1,6 @@
-import type { CodesInfo } from "./api";
+import { useState } from "react";
+
+import type { ClearInfo, CodesInfo } from "./api";
 import { codeKind, codeTitle } from "./dtcTitles";
 import { ecuName, formatText, formatValue } from "./format";
 import { paramName, unitName, type Dict, type Lang } from "./i18n";
@@ -9,6 +11,65 @@ interface Props {
   codes: CodesInfo | null;
   reading: boolean;
   onRead(): void;
+  live: boolean;
+  /// Sends mode 04; called only from the confirmation below.
+  onClear(): Promise<ClearInfo | null>;
+}
+
+/// Clearing codes: a confirmation that says what goes with them, then what each ECU answered.
+function ClearCodes({ t, live, busy, onClear }: { t: Dict; live: boolean; busy: boolean; onClear(): Promise<ClearInfo | null> }) {
+  const [asking, setAsking] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [result, setResult] = useState<ClearInfo | null>(null);
+  const clear = async () => {
+    setClearing(true);
+    setResult(await onClear());
+    setClearing(false);
+    setAsking(false);
+  };
+  return (
+    <>
+      {!asking && (
+        <button
+          className="secondary danger clear-open"
+          disabled={busy || live}
+          title={live ? t.clear.stopLive : undefined}
+          onClick={() => {
+            setResult(null);
+            setAsking(true);
+          }}
+        >
+          {t.clear.open}
+        </button>
+      )}
+      {asking && (
+        <div className="clear-confirm" role="alertdialog" aria-label={t.clear.title}>
+          <b>{t.clear.title}</b>
+          <p>{t.clear.what}</p>
+          <p>{t.clear.how}</p>
+          <div className="alarm-buttons">
+            <button className="primary danger" onClick={clear} disabled={clearing}>
+              {clearing ? t.clear.clearing : t.clear.confirm}
+            </button>
+            <button className="link" onClick={() => setAsking(false)} disabled={clearing}>
+              {t.clear.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+      {result && (
+        <div className="clear-result" role="status">
+          {result.ecus.length === 0
+            ? t.clear.noAnswer
+            : result.ecus.map((e) => (
+                <p key={String(e.address)}>
+                  {e.refused === null ? t.clear.done(ecuName(e.address)) : t.clear.refused(ecuName(e.address), e.refused)}
+                </p>
+              ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 function CodeList({ t, lang, list }: { t: Dict; lang: Lang; list: string[] }) {
@@ -35,7 +96,7 @@ function CodeList({ t, lang, list }: { t: Dict; lang: Lang; list: string[] }) {
   );
 }
 
-export function Codes({ t, lang, codes, reading, onRead }: Props) {
+export function Codes({ t, lang, codes, reading, onRead, live, onClear }: Props) {
   return (
     <div className="panel">
       <div className="panel-bar">
@@ -47,6 +108,7 @@ export function Codes({ t, lang, codes, reading, onRead }: Props) {
             {t.codes.readAt} {codes.readAt}
           </span>
         )}
+        {codes && <ClearCodes t={t} live={live} busy={reading} onClear={onClear} />}
       </div>
       {!codes ? (
         <p className="empty">{reading ? t.codes.reading : t.codes.notRead}</p>

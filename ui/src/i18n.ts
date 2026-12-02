@@ -45,7 +45,7 @@ const ru = {
     pl2303: "Кабель на PL2303: быстрая инициализация может не пройти. Лучше кабель на FTDI.",
   },
   stages: { wake: "Пробуждаю блок…", pids: "Узнаю поддерживаемые параметры…", info: "Читаю VIN и номер калибровки…" },
-  readOnly: "Программа только читает: не стирает коды и ничего не включает в машине.",
+  readOnly: "Программа читает данные и ничего не включает в машине. Коды стирает только по вашей команде, после подтверждения.",
 
   errors: {
     io: "Ошибка порта",
@@ -60,7 +60,7 @@ const ru = {
     "not-recording": "Запись не идёт",
     port: "Не удалось открыть порт",
     files: "Ошибка файла",
-    busy: "Эта запись сейчас пишется",
+    busy: "Сейчас нельзя: идёт запись или живые данные",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
 
@@ -76,7 +76,7 @@ const ru = {
     trace: "Журнал обмена",
     none: "—",
   },
-  tabs: { codes: "Коды", readiness: "Готовность", live: "Живые данные", trends: "Графики" },
+  tabs: { codes: "Коды", readiness: "Готовность", live: "Живые данные", trends: "Графики", consult: "Consult II" },
 
   codes: {
     read: "Прочитать коды",
@@ -219,6 +219,39 @@ const ru = {
     bundleHint:
       "Записи, журналы обмена и журнал программы — в один zip в папке «For the developer». В интернет ничего не отправляется: файл можно приложить к сообщению об ошибке.",
   },
+  clear: {
+    open: "Стереть коды…",
+    stopLive: "Сначала остановите живые данные",
+    title: "Стереть коды?",
+    what: "Вместе с кодами блок сотрёт стоп-кадры, результаты тестов и готовность всех мониторов (руководство, EC-136). Лампа Check Engine погаснет, но если неисправность осталась, код вернётся. Мониторы пройдут заново только за несколько поездок; до этого проверка по OBD покажет «не готов».",
+    how: "Как в руководстве (EC-80): выключите зажигание на 10 секунд, затем включите, не заводя двигатель.",
+    confirm: "Стереть",
+    clearing: "Стираю…",
+    cancel: "Отмена",
+    done: (ecu: string) => `Блок ${ecu}: коды стёрты.`,
+    refused: (ecu: string, code: number) =>
+      `Блок ${ecu} отказал (код ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": сейчас нельзя. Заглушите двигатель, зажигание оставьте включённым." : "."}`,
+    noAnswer: "Блок не ответил. Прочитайте коды ещё раз: если они на месте, повторите.",
+  },
+  consult: {
+    title: "Consult II: разведка",
+    intro: "Первый шаг к данным Nissan Consult II. Программа спросит блок двигателя, отвечает ли он по Consult II и какие наборы данных у него есть. Полученные байты пока ничего не значат: их смысл установим, сравнив с OBD-значениями и с таблицей руководства.",
+    steps: [
+      "Прогрейте двигатель и оставьте его на холостом ходу.",
+      "Нажмите «Запустить разведку». Это займёт 1–2 минуты; связь по OBD на это время прервётся и вернётся сама.",
+      "Повторите на 2500 об/мин (понадобится помощник).",
+      "Пришлите отчёты: «Записи» → «Собрать архив для разработчика».",
+    ],
+    safe: "Уходят только запросы чтения из одобренного списка (docs/protocol.md §11): номер блока, записи идентификации и наборы данных 00–FF. Ничего не стирается и не меняется.",
+    run: "Запустить разведку",
+    running: "Идёт разведка…",
+    waking: "бужу блок…",
+    stopLive: "Сначала остановите живые данные",
+    answered: (id: string | null, n: number) => `Блок ответил по Consult II${id ? `, номер ${id}` : ""}. Наборов данных: ${n}.`,
+    silent: "Блок не ответил по Consult II. Это тоже результат: в отчёте видно, что вернулось на каждую попытку.",
+    saved: (f: string) => `Отчёт: Consult II\\${f}`,
+    openFolder: "Открыть папку",
+  },
   chart: {
     zoomIn: "Крупнее",
     zoomOut: "Мельче",
@@ -324,7 +357,7 @@ const en: Dict = {
     pl2303: "PL2303 cable: the fast init may fail. An FTDI cable is better.",
   },
   stages: { wake: "Waking the ECU…", pids: "Asking for supported values…", info: "Reading VIN and calibration ID…" },
-  readOnly: "The program only reads: it does not clear codes or switch anything on in the car.",
+  readOnly: "The program reads data and never switches anything on in the car. It clears codes only when you tell it to, after a confirmation.",
 
   errors: {
     io: "Port error",
@@ -339,7 +372,7 @@ const en: Dict = {
     "not-recording": "Not recording",
     port: "Could not open the port",
     files: "File error",
-    busy: "This recording is being written now",
+    busy: "Not now: a recording or live data is running",
     internal: "Internal error",
   },
 
@@ -355,7 +388,7 @@ const en: Dict = {
     trace: "Exchange log",
     none: "—",
   },
-  tabs: { codes: "Codes", readiness: "Readiness", live: "Live data", trends: "Charts" },
+  tabs: { codes: "Codes", readiness: "Readiness", live: "Live data", trends: "Charts", consult: "Consult II" },
 
   codes: {
     read: "Read codes",
@@ -497,6 +530,39 @@ const en: Dict = {
     bundle: "Pack files for the developer",
     bundleHint:
       "Recordings, exchange logs and the program log in one zip in the \"For the developer\" folder. Nothing is sent anywhere: attach the file to a bug report yourself.",
+  },
+  clear: {
+    open: "Clear codes…",
+    stopLive: "Stop live data first",
+    title: "Clear the codes?",
+    what: "Along with the codes the ECU clears the freeze frames, test results and the readiness of every monitor (manual, EC-136). The Check Engine lamp goes off, but if the fault is still there, the code comes back. The monitors complete again only over several drives; until then an OBD check shows \"not ready\".",
+    how: "As in the manual (EC-80): switch the ignition off for 10 seconds, then on without starting the engine.",
+    confirm: "Clear",
+    clearing: "Clearing…",
+    cancel: "Cancel",
+    done: (ecu) => `ECU ${ecu}: codes cleared.`,
+    refused: (ecu, code) =>
+      `ECU ${ecu} refused (code ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": not now. Stop the engine and leave the ignition on." : "."}`,
+    noAnswer: "The ECU did not answer. Read the codes again; if they are still there, try once more.",
+  },
+  consult: {
+    title: "Consult II: probe",
+    intro: "The first step towards Nissan Consult II data. The program asks the engine ECU whether it answers Consult II and which data sets it has. The bytes mean nothing yet: their meaning will come from matching them against OBD values and the manual's table.",
+    steps: [
+      "Warm the engine up and leave it idling.",
+      "Press Run the probe. It takes 1–2 minutes; the OBD link drops meanwhile and comes back by itself.",
+      "Repeat at 2500 rpm (you will need a helper).",
+      "Send the reports: Recordings → Pack files for the developer.",
+    ],
+    safe: "Only read requests from the approved list go out (docs/protocol.md §11): ECU number, identification records and data sets 00–FF. Nothing is cleared or changed.",
+    run: "Run the probe",
+    running: "Probing…",
+    waking: "waking the ECU…",
+    stopLive: "Stop live data first",
+    answered: (id, n) => `The ECU answered Consult II${id ? `, number ${id}` : ""}. Data sets: ${n}.`,
+    silent: "The ECU did not answer Consult II. That is a result too: the report shows what came back on each attempt.",
+    saved: (f) => `Report: Consult II\\${f}`,
+    openFolder: "Open folder",
   },
   chart: {
     zoomIn: "Zoom in",

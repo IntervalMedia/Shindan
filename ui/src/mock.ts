@@ -115,6 +115,7 @@ const codes: CodesInfo = {
 const listeners = {
   progress: new Set<(p: Progress) => void>(),
   sample: new Set<(s: Sample) => void>(),
+  probe: new Set<(p: { done: number; total: number }) => void>(),
 };
 
 let timer: number | null = null;
@@ -174,6 +175,25 @@ export const mockBackend: Backend = {
   readCodes: async () => {
     await wait(500);
     return codes;
+  },
+  clearCodes: async () => {
+    await wait(600);
+    const cleared = {
+      ...codes,
+      ecus: codes.ecus.map((e) => ({ ...e, stored: [], pending: [], freeze: null })),
+    };
+    return { ecus: [{ address: 0x10, refused: null }], codes: cleared };
+  },
+  consultProbe: async () => {
+    for (let done = 0; done <= 290; done += 10) {
+      listeners.probe.forEach((f) => f({ done, total: 290 }));
+      await wait(60);
+    }
+    return { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3 };
+  },
+  onProbeProgress: (f) => {
+    listeners.probe.add(f);
+    return () => listeners.probe.delete(f);
   },
   startLive: async (pids, record) => {
     const start = Date.now();

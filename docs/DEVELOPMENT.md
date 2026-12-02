@@ -2,10 +2,12 @@
 
 ## Rules
 
-1. **Read-only.** The program sends only the requests on the allow-list in `docs/protocol.md` §5.
-   Clearing codes, on-board tests, actuator control, writing, programming and security access are
-   not implemented. Adding anything to the list needs its own written specification first (exact
-   bytes, source, confirmation step in the UI) and the owner's approval.
+1. **Allow-list only.** The program sends only the requests on the allow-lists in `docs/protocol.md`
+   §5 (OBD-II) and §11 (Consult II). All of them read, except clearing codes (mode 04), which the
+   owner approved with a confirmation step in the UI (O-6). On-board tests, actuator control,
+   writing, programming and security access are not implemented. Adding anything to a list needs
+   its own written specification first (exact bytes, source, confirmation step in the UI) and the
+   owner's approval.
 2. **No guessing.** Every formula, address, timing and reference value has a source in
    `docs/protocol.md`. What is not confirmed is marked so in the code and in the UI, together with
    the way to check it. Reference values come only from the service manual, with the page.

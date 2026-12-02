@@ -6,10 +6,12 @@
 
 ### Что программа делает и чего не делает
 
-- **Только чтение.** В машину уходят только запросы чтения стандарта OBD-II (SAE J1979): пробуждение
-  блока, текущие данные, стоп-кадр, коды, информация об автомобиле. Стирания кодов, бортовых тестов,
-  управления исполнительными механизмами и записи в блок в программе нет. Автотест при каждой сборке
-  проверяет каждый байт, который уходит в линию.
+- **Чтение, а стирание — только по команде.** В машину уходят запросы чтения стандарта OBD-II
+  (SAE J1979): пробуждение блока, текущие данные, стоп-кадр, коды, информация об автомобиле — и
+  запросы чтения Consult II из одобренного списка. Единственное, что меняет блок, — стирание кодов
+  (режим 04): только по кнопке и после подтверждения. Бортовых тестов, управления исполнительными
+  механизмами и записи в блок в программе нет. Автотест при каждой сборке проверяет каждый байт,
+  который уходит в линию.
 - **Без интернета.** Программа не обращается в сеть: окну программы запрещены любые внешние адреса,
   а при каждой сборке автоматическая проверка (`scripts/no-network.mjs`) убеждается, что в коде нет
   сетевых вызовов. О вас и о машине никуда ничего не уходит. О новых версиях можно узнавать на GitHub:
@@ -57,10 +59,12 @@ GitHub Actions из кода этого репозитория.
 
 ### What the program does and does not do
 
-- **Read-only.** Only OBD-II read requests (SAE J1979) are sent to the car: the wake-up, current
-  data, freeze frame, fault codes, vehicle information. There is nothing that clears codes, runs
-  on-board tests, drives actuators or writes to the ECU. An automated test on every build checks
-  every byte that goes out on the line.
+- **Reading; clearing only on command.** The car gets OBD-II read requests (SAE J1979): the
+  wake-up, current data, freeze frame, fault codes, vehicle information — and Consult II read
+  requests from an approved list. The one thing that changes the ECU is clearing codes (mode 04):
+  only on a button press and after a confirmation. There is nothing that runs on-board tests, drives
+  actuators or writes to the ECU. An automated test on every build checks every byte that goes out
+  on the line.
 - **No internet.** The program never goes online: its window may not load anything from outside, and
   every build runs a check (`scripts/no-network.mjs`) that the code has no network calls. Nothing
   about you or the car leaves your computer. To hear about new versions, use **Watch → Custom →
@@ -104,8 +108,10 @@ do not post details in Issues until it is fixed.
 
 ## 日本語
 
-- **読み取り専用。** 車両には OBD-II（SAE J1979）の読み取り要求だけを送ります。コード消去・車載テスト・
-  アクチュエーター操作・書き込みの機能はありません。ビルドごとに、送信される全バイトを自動テストで確認しています。
+- **読み取りが基本、消去は指示したときだけ。** 車両には OBD-II（SAE J1979）の読み取り要求と、承認済みリストの
+  Consult II 読み取り要求を送ります。ECUを変更するのはコード消去（モード04）だけで、ボタンを押して確認したときに
+  限ります。車載テスト・アクチュエーター操作・書き込みの機能はありません。ビルドごとに、送信される全バイトを
+  自動テストで確認しています。
 - **通信なし。** インターネットには一切接続しません。ウィンドウは外部アドレスを読み込めず、ビルドごとに
   コードにネットワーク呼び出しがないことを自動で確認しています（`scripts/no-network.mjs`）。新しい
   バージョンは GitHub の **Watch → Custom → Releases** で通知を受け取れます。

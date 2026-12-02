@@ -8,9 +8,11 @@ A free diagnostic program for **Nissan and Infiniti 2002–2008** through the OB
 K-line USB cable. It reads fault codes and the freeze frame, monitor readiness, shows live data with
 charts and records drives. Reference car: **Infiniti FX35 S50 2003 (VQ35DE)**.
 
-The program **only reads**: it does not clear codes, switch anything on or change anything in the car.
+The program **reads** and never switches anything on in the car. The one thing it can change is
+clearing the codes, only when you tell it to and after a confirmation.
 
-> Version 0.1 covers standard OBD-II. Nissan Consult II data and the ABS unit come in later versions.
+> The program covers standard OBD-II now. Nissan Consult II is in progress: there is a probe of the
+> engine ECU; Consult II data and the ABS unit come in later versions.
 
 ![Codes](docs/images/codes-en.png)
 
@@ -41,7 +43,7 @@ should work the same way, since the protocols are standard; if you try one, plea
 ## What it does
 
 - **Codes:** confirmed and pending, with SAE titles in three languages; Check Engine lamp; freeze
-  frame.
+  frame. Clearing, with a confirmation that says what goes along with the codes.
 - **Monitor readiness:** which self-tests the ECU has finished since codes were cleared (catalyst,
   EVAP, O2 sensors and more).
 - **Live data:** everything the ECU supports — engine speed, temperatures, fuel trims per bank, mass
@@ -67,7 +69,7 @@ should work the same way, since the protocols are standard; if you try one, plea
 
 ## Safety and data
 
-- Only read requests go to the car; an automated test checks every byte
+- Read requests go to the car and, on your command, clearing the codes; an automated test checks every byte
   ([list of requests](docs/protocol.md#5-what-may-be-sent-allow-list)).
 - The program never goes online. Recordings and logs stay on your computer, in `Documents\Shindan\`.
 - Connect while parked; on the move, let a passenger watch the laptop.

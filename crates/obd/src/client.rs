@@ -18,6 +18,16 @@ pub struct Answer {
     pub data: Vec<u8>,
 }
 
+/// What one ECU said to the clear-codes request (mode 04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cleared {
+    /// `44`: codes, freeze frames, test results and monitor readiness are cleared.
+    Yes,
+    /// `7F 04 code`: refused, e.g. `22` conditions not correct (SAE J1979; the manual asks for
+    /// ignition on with the engine stopped, EC-80).
+    Refused(u8),
+}
+
 /// Freeze frame 0: the code that stored it and the values at that moment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FreezeFrame {
@@ -73,6 +83,12 @@ impl<L: Link> Client<L> {
         Ok(session)
     }
 
+    /// The bus itself, for the Consult II probe ([`crate::consult::probe`]); the OBD session is
+    /// lost and has to be opened again with [`Client::reconnect`].
+    pub fn bus_mut(&mut self) -> &mut Bus<L> {
+        &mut self.bus
+    }
+
     pub fn link_mut(&mut self) -> &mut L {
         self.bus.link_mut()
     }
@@ -109,7 +125,7 @@ impl<L: Link> Client<L> {
         let skip = match request {
             Request::CurrentData { .. } | Request::VehicleInfo { .. } => 2,
             Request::FreezeFrame { .. } => 3,
-            Request::StoredDtcs | Request::PendingDtcs => 1,
+            Request::StoredDtcs | Request::PendingDtcs | Request::ClearCodes => 1,
         };
         let echo_ok = |d: &[u8]| match request {
             Request::CurrentData { pid } | Request::FreezeFrame { pid, .. } => d.get(1) == Some(&pid),
@@ -122,6 +138,25 @@ impl<L: Link> Client<L> {
             .map(|m| Answer {
                 ecu: m.source,
                 data: m.data[skip..].to_vec(),
+            })
+            .collect())
+    }
+
+    /// Mode 04: clears the emission-related diagnostic information of every ECU that answers
+    /// (O-6). Sent once, never repeated by itself: the caller asks the user first and shows what
+    /// each ECU said. No answer at all is reported as such (an empty list).
+    pub fn clear_codes(&mut self) -> Result<Vec<(Ecu, Cleared)>> {
+        let payload = Request::ClearCodes.payload();
+        if !is_allowed(&payload) {
+            return Err(Error::Framing(format!("refused to send {payload:02X?}")));
+        }
+        let messages = self.bus.request_sized(&payload, &pids::answer_len, None)?;
+        Ok(messages
+            .into_iter()
+            .filter_map(|m| match m.data.as_slice() {
+                [0x44, ..] => Some((m.source, Cleared::Yes)),
+                [0x7F, 0x04, code, ..] => Some((m.source, Cleared::Refused(*code))),
+                _ => None,
             })
             .collect())
     }

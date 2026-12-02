@@ -24,15 +24,47 @@ fn with_checksum(mut msg: Vec<u8>) -> Vec<u8> {
     msg
 }
 
+/// Who a KWP2000 request goes to (ISO 14230-2 header).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    /// Format bits 7–6: `C0` functional, `80` physical.
+    pub mode: u8,
+    pub target: u8,
+    pub source: u8,
+}
+
+impl Address {
+    /// OBD-II: all emission ECUs, functional address `33`, tester `F1` (ISO 14230-4).
+    pub const OBD: Address = Address {
+        mode: 0xC0,
+        target: OBD_FUNCTIONAL,
+        source: TESTER,
+    };
+
+    /// One ECU by its own address.
+    pub fn physical(target: u8, source: u8) -> Self {
+        Address {
+            mode: 0x80,
+            target,
+            source,
+        }
+    }
+}
+
 /// ISO 14230-4 request: functional address 0x33, tester 0xF1, length in the format byte when it
 /// fits (1–63), otherwise in a separate length byte.
 pub fn kwp_request(payload: &[u8]) -> Vec<u8> {
+    kwp_request_to(Address::OBD, payload)
+}
+
+/// ISO 14230-2 request with the given addresses.
+pub fn kwp_request_to(to: Address, payload: &[u8]) -> Vec<u8> {
     let mut msg = Vec::with_capacity(payload.len() + 5);
     if (1..=63).contains(&payload.len()) {
-        msg.push(0xC0 | payload.len() as u8);
-        msg.extend([OBD_FUNCTIONAL, TESTER]);
+        msg.push(to.mode | payload.len() as u8);
+        msg.extend([to.target, to.source]);
     } else {
-        msg.extend([0xC0, OBD_FUNCTIONAL, TESTER, payload.len() as u8]);
+        msg.extend([to.mode, to.target, to.source, payload.len() as u8]);
     }
     msg.extend_from_slice(payload);
     with_checksum(msg)
@@ -143,6 +175,15 @@ mod tests {
         assert_eq!(
             iso9141_request(&[0x01, 0x0C]),
             vec![0x68, 0x6A, 0xF1, 0x01, 0x0C, 0xD0]
+        );
+    }
+
+    #[test]
+    fn physical_request() {
+        // Consult II start: physical address 10 from tester FC (docs/protocol.md §11).
+        assert_eq!(
+            kwp_request_to(Address::physical(0x10, 0xFC), &[0x81]),
+            vec![0x81, 0x10, 0xFC, 0x81, 0x0E]
         );
     }
 

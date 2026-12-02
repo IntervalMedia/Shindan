@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { activeAlarms, useAlarmSound, useAlarms } from "./alarms";
 import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
 import { Codes } from "./Codes";
+import { Consult } from "./Consult";
 import { Connect } from "./Connect";
 import { Drive } from "./Drive";
 import { ecuName } from "./format";
@@ -24,7 +25,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "live" | "trends">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "live" | "trends" | "consult">("codes");
   const [codes, setCodes] = useState<CodesInfo | null>(null);
   const [reading, setReading] = useState(false);
   const [live, setLive] = useState(false);
@@ -166,6 +167,18 @@ export function App() {
     }
   };
 
+  const clearCodes = async () => {
+    setError(null);
+    try {
+      const r = await backend.clearCodes();
+      if (r.codes) setCodes(r.codes);
+      return r;
+    } catch (e) {
+      setError(asUiError(e));
+      return null;
+    }
+  };
+
   const startLive = async () => {
     if (!conn) return;
     const pids = [...new Set(conn.params.filter((p) => selected.includes(p.id)).map((p) => p.pid))];
@@ -226,6 +239,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const codeCount = codes ? codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0) : 0;
   const polled = conn ? conn.params.filter((p) => selected.includes(p.id)) : [];
   const alarmed = live ? activeAlarms(alarms, latest.current) : [];
   useAlarmSound(alarmed, sound);
@@ -354,16 +368,19 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(["codes", "readiness", "live", "trends"] as const).map((k) => (
+              {(["codes", "readiness", "live", "trends", "consult"] as const).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
-                  {k === "codes" && codes && <em>{codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0)}</em>}
+                  {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
                   {(k === "live" || k === "trends") && live && <span className="rec-pip" />}
                 </button>
               ))}
             </nav>
 
-            {tab === "codes" && <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} />}
+            {tab === "codes" && (
+              <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
+            )}
+            {tab === "consult" && <Consult t={t} live={live} onError={setError} />}
             {tab === "readiness" && <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />}
             {tab === "live" && (
               <Live

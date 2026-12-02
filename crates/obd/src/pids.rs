@@ -211,6 +211,7 @@ pub fn answer_len(data: &[u8]) -> Option<usize> {
         [0x41, pid, ..] => pid_len(pid).map(|n| 2 + n),
         [0x42, pid, ..] => pid_len(pid).map(|n| 3 + n),
         [0x43, ..] | [0x47, ..] => Some(7),
+        [0x44, ..] => Some(1),
         [0x49, 0x00 | 0x02 | 0x04 | 0x06, ..] => Some(7),
         _ => None,
     }

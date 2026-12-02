@@ -6,8 +6,9 @@ use std::time::Duration;
 use kline::frame::{iso9141_request, kwp_request};
 use kline::trace::TraceLink;
 use kline::{Error, Protocol, Timing, Wake};
+use obd::consult::{self, Reply};
 use obd::request::is_allowed;
-use obd::{Client, Dtc, SimConfig, SimEcu};
+use obd::{Cleared, Client, Dtc, SimConfig, SimEcu};
 
 const ALL: [Protocol; 3] = [Protocol::Kwp2000Fast, Protocol::Kwp2000Slow, Protocol::Iso9141];
 
@@ -212,6 +213,8 @@ fn only_allowed_requests_reach_the_wire() {
         let (mut client, _) =
             Client::connect(SimEcu::new(cfg), &order, Wake::Break, Timing::default()).expect("connect");
         full_scan(&mut client);
+        // The one request that changes something: only after the user confirms (O-6).
+        client.clear_codes().expect("clear");
         let sim = client.into_link();
         assert!(sim.received.len() > 20, "{protocol:?}: scan too short");
         for p in &sim.received {
@@ -393,4 +396,88 @@ fn link_comes_back_after_the_ecu_closed_the_session() {
     assert!(client
         .reconnect(Protocol::Iso9141, Wake::Break, [0x94, 0x94], Some(0x10))
         .is_err());
+}
+
+#[test]
+fn clearing_codes_clears_and_reports_each_ecu() {
+    let mut client = connect(SimConfig::demo(), Wake::Break);
+    assert_eq!(client.dtcs(false).expect("codes").values().flatten().count(), 2);
+    assert_eq!(
+        client.clear_codes().expect("clear"),
+        vec![(Some(0x10), Cleared::Yes)]
+    );
+    assert_eq!(client.dtcs(false).expect("codes").values().flatten().count(), 0);
+    assert!(client.dtcs(true).expect("pending").values().all(|c| c.is_empty()));
+    // Readiness starts over: every supported monitor is incomplete again.
+    let r = client.readiness().expect("readiness");
+    assert!(!r[0].1.mil);
+
+    // An ECU that refuses (engine running): the refusal comes back, nothing is cleared.
+    let mut client = connect(
+        SimConfig {
+            refuse_clear: true,
+            ..SimConfig::iso9141()
+        },
+        Wake::Break,
+    );
+    assert_eq!(
+        client.clear_codes().expect("clear"),
+        vec![(Some(0x10), Cleared::Refused(0x22))]
+    );
+    assert_eq!(client.dtcs(false).expect("codes").values().flatten().count(), 2);
+}
+
+#[test]
+fn consult_probe_sends_only_its_list_and_obd_comes_back() {
+    for cfg in [SimConfig::demo(), SimConfig::iso9141()] {
+        let protocol = cfg.protocol;
+        let kb = cfg.key_bytes;
+        let (mut client, s) =
+            Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+        client.supported(0x01).expect("supported");
+        let before = client.link_mut().received.len();
+        let mut steps = 0;
+        let probe = consult::probe(client.bus_mut(), Wake::Break, &mut |done, total| {
+            steps = done;
+            assert!(done <= total);
+        })
+        .expect("probe");
+        assert_eq!(probe.tester, Some(consult::TESTER), "{protocol:?}");
+        assert_eq!(probe.ecu_id().as_deref(), Some("SIM01"));
+        assert_eq!(
+            probe.local_ids().iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            vec![0x01, 0x02, 0x10]
+        );
+        assert_eq!(steps, probe.entries.len());
+        assert_eq!(
+            probe.entries.last().map(|e| &e.reply),
+            Some(&Reply::Positive(vec![0xC2]))
+        );
+        assert!(probe.to_text().contains("21 10 -> 61 10"), "{}", probe.to_text());
+        // Every byte of the probe is on the Consult II list, addressed to the ECM from FC.
+        let sim = client.link_mut();
+        let sent: Vec<Vec<u8>> = sim.received[before..].to_vec();
+        assert_eq!(sent.len(), probe.entries.len() + 1);
+        for p in &sent {
+            assert!(consult::is_allowed(p), "{protocol:?}: sent {p:02X?}");
+        }
+        // The OBD session comes back the way it was opened.
+        client
+            .reconnect(s.protocol, Wake::Break, kb, Some(0x10))
+            .expect("OBD again");
+        assert_eq!(client.current(0x0C).expect("rpm").len(), 1);
+    }
+}
+
+#[test]
+fn consult_probe_reports_silence() {
+    // The FX35 profile: nothing is known about Consult II, so the simulated ECM stays silent and
+    // the probe says what each wake-up heard.
+    let mut client = fx35();
+    client.supported(0x01).expect("supported");
+    let probe = consult::probe(client.bus_mut(), Wake::Break, &mut |_, _| {}).expect("probe");
+    assert_eq!(probe.tester, None);
+    assert!(probe.entries.is_empty());
+    assert_eq!(probe.no_answer.len(), 2, "{:?}", probe.no_answer);
+    assert!(probe.to_text().starts_with("session: no answer"));
 }

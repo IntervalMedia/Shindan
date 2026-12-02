@@ -31,6 +31,11 @@ Sources:
   (pin 7) and uses KWP2000; a 2001 Sentra ECM answers generic OBD-II by ISO 9141 and Consult II by
   KWP2000 — the same split our FX35 showed.
 - **[NDS]** nisscan.com, "Which NDS software": Nissan 2002–2008 use Consult II (DDL2) over the K-line.
+- **[EC]** Infiniti FX35/FX45 S50 2003 service manual, section EC (revision 2004 April), VQ35DE
+  part. Cited by page: EC-80 (how to erase diagnostic information), EC-82 (what erasing clears),
+  EC-123…EC-134 (CONSULT-II functions and data monitor), EC-125 (CONSULT-II converter), EC-135/136
+  (generic scan tool: ISO 9141, modes), EC-138 (reference values), EC-144 (specification values).
+  The manual's text is not copied into this repository.
 - **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `fixtures/fx35/`.
   First connection 2026-12-02, results in §10.
 
@@ -100,18 +105,19 @@ simulator in all three protocols and checks every byte that reached the line.
 | `03` | Confirmed fault codes | [J1979] |
 | `07` | Pending fault codes | [J1979] |
 | `09 00`–`09 06` | Vehicle information (VIN, calibration ID) | [J1979] |
+| `04` | **Clear** diagnostic information — only as in O-6 | [J1979][EC p. EC-136] |
 
-Not sent, on purpose: `04` (clear codes, turns the lamp off and resets readiness), `08` (on-board
-test control, e.g. the EVAP leak test), `05`/`06` (not used yet), and every KWP2000 or Nissan
-service (`10`, `14`, `21`–`3D`, …). Consult II reading (`21`/`22` with Nissan identifiers) is
-stage 3 and will be added only after its own specification here.
+Not sent, on purpose: `08` (on-board test control, e.g. the EVAP leak test), `05`/`06` (not used
+yet), and every KWP2000 or Nissan service outside §11 (`10`, `14`, `27`, `2C`–`3D`, …). Consult II
+has its own list in §11; those requests go only to the engine ECU by its own address.
 
 | ID | Rule |
 |---|---|
 | O-1 | `Client::send` takes a `Request`; before sending it checks the bytes against the allow-list again. |
-| O-2 | A garbled exchange (checksum, framing, timeout, echo) is repeated once. Only read requests exist, so a repeat is always safe. |
+| O-2 | A garbled exchange (checksum, framing, timeout, echo) is repeated once; every request it applies to only reads, so a repeat is always safe. Clearing codes is never repeated (O-6). |
 | O-3 | Supported PIDs: `01 00`, then `01 20`, `01 40`… while the last bit of the previous bitmap is set. |
 | O-4 | O2 sensor names follow PID 13 (2 banks × 4 sensors) or PID 1D (4 banks × 2). |
+| O-6 | Clearing codes (`04`) was added at the owner's request (2026-12-02). It is sent only by the "Clear codes" button, after a confirmation that says what goes with the codes: freeze frames, test results, readiness of every monitor [EC p. EC-82, EC-136]; and how the manual does it: ignition off for 10 s, then on with the engine stopped [EC p. EC-80]. Never while live data runs; never repeated by itself. What each ECU answered is shown: `44` cleared, `7F 04 code` refused (`22`: conditions not correct). The codes are read again right after. |
 | O-5 | Mode 09 on the K-line: each answer is `49 info n` + 4 bytes; messages are joined by `n`, zero padding dropped. Mode 09 was optional before model year 2005 [J1979]: no answer is not an error. |
 | L-1 | Live data polls slow values (temperatures, long-term trims, fuel system status, counters, voltages, catalyst temperatures) once after every 4 fast ones; one pass still reads every chosen value. | At about 5 requests per second on ISO 9141-2, 18 values in a plain round would update each only every 4 s. |
 
@@ -193,10 +199,17 @@ First connection 2026-12-02, engine at idle and warming up; `fixtures/fx35/2026-
 | Freeze frame | none (PID 02 = `00 00`) |
 | PID 01 | `02 06 64 20` (see §9) |
 
-## 11. Consult II on the engine ECU — draft, nothing here is sent yet
+## 11. Consult II on the engine ECU
 
-Stage 3. The requests below are **not on the allow-list**: they go there only after the owner
-approves this section. Until then the program cannot send them (§5).
+Stage 3. The probe below (C-1…C-5) was approved by the owner on 2026-12-02 and is on the allow-list
+(`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
+checks every byte it sends.
+
+The manual confirms the split: the generic scan tool talks ISO 9141 [EC p. EC-135], while
+CONSULT-II has its own functions, among them a data monitor list [EC p. EC-123…134].
+It also warns that CONSULT-II without its "CONSULT-II CONVERTER" may make CAN units log
+communication faults [EC p. EC-125]; a K-line cable that uses only pins 4, 5, 7 and 16 does not
+touch the CAN pins (6 and 14). **Unconfirmed** for every cable: check its pinout.
 
 What we know. Consult II (Nissan DDL2) on 2002–2008 cars runs over the same K-line as OBD-II
 [NDS][SCANTECH], as KWP2000 (ISO 14230) with physical addressing: tester `FC`, ECU `10`, fast init [NISPROG]. Our FX35 answered OBD-II only by ISO 9141-2 and ignored the KWP2000
@@ -213,13 +226,16 @@ any byte is taken only from a match with a value the car shows at the same momen
 
 | # | Bytes | What for | Source |
 |---|---|---|---|
+| C-0 | 5.5 s of silence first, when an OBD session is open | The ECU closes the ISO 9141 session after P3max (5 s); a wake-up during it may be ignored | [9141-2][14230-2] |
 | C-1 | fast init, then `81` with header `81 10 FC`; if no answer, once more from `F1` (our choice: the OBD tester address) | Start a session with the ECM | [14230-2][NISPROG] |
 | C-2 | `1A 81` | ECU ID | [NISPROG] |
 | C-3 | `1A 80`…`1A 9F` | Other identification records | [14230-3] |
 | C-4 | `21 00`…`21 FF`, each once | Which local identifiers exist, their length and content | [14230-3] |
 | C-5 | `82` | End the session | [14230-3] |
 
-Each answer (positive, `7F` with its code, or none) goes into the exchange log and a report file.
+Each answer (positive, `7F` with its code, or none) goes into the exchange log and a report file
+(`Documents\Shindan\Consult II\`), together with the OBD values read just before. Afterwards the
+OBD session is opened again the way it was (K-13).
 The probe runs twice: engine at idle, warm; then at about 2500 rpm. Values that move with the OBD
 values in step are candidates; nothing is shown in the UI as a named value until it is matched.
 

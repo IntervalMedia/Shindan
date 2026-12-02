@@ -26,6 +26,8 @@ fn main() {
             session::add_mark,
             files::list_recordings,
             files::load_recording,
+            session::clear_codes,
+            session::consult_probe,
             files::delete_recording,
             files::trim_recording,
             files::open_folder,

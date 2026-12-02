@@ -13,14 +13,15 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use kline::trace::TraceLink;
 use kline::{Link, Protocol, Timing, Wake};
+use obd::consult;
 use obd::pids::{all_params, live_schedule, params_of, Readiness};
 use obd::recording::{self, Header, Writer};
-use obd::{Client, Ecu, O2Layout};
+use obd::{Cleared, Client, Ecu, O2Layout};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::applog;
-use crate::files::{self, LOGS_DIR, RECORDINGS_DIR};
+use crate::files::{self, CONSULT_DIR, LOGS_DIR, RECORDINGS_DIR};
 use crate::links::{DemoLink, SerialLink};
 
 pub const SIMULATOR: &str = "simulator";
@@ -85,6 +86,8 @@ enum Cmd {
     },
     StopLive(Sender<Option<String>>),
     Mark(String, Sender<CmdResult<u64>>),
+    ClearCodes(Sender<CmdResult<ClearInfo>>),
+    Probe(Sender<CmdResult<ProbeInfo>>),
     Close(Sender<Option<String>>),
 }
 
@@ -521,6 +524,170 @@ pub async fn stop_live(state: State<'_, AppState>) -> CmdResult<Option<String>> 
     ask(state, Cmd::StopLive).await
 }
 
+// ---------------------------------------------------------------------------------------------
+// Clearing codes (O-6)
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearedEcu {
+    address: Ecu,
+    /// `None`: cleared; otherwise the refusal code (`22`: conditions not correct).
+    refused: Option<u8>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearInfo {
+    ecus: Vec<ClearedEcu>,
+    /// Codes read again right after.
+    codes: Option<CodesInfo>,
+}
+
+/// Mode 04, after the user confirmed it in the interface. Not while live data runs.
+#[tauri::command]
+pub async fn clear_codes(state: State<'_, AppState>) -> CmdResult<ClearInfo> {
+    ask(state, Cmd::ClearCodes).await?
+}
+
+fn clear_and_reread<L: Link>(client: &mut Client<L>, layout: O2Layout) -> CmdResult<ClearInfo> {
+    applog::write("clear codes (mode 04): confirmed by the user");
+    let answers = client.clear_codes()?;
+    applog::write(&format!(
+        "clear codes: {}",
+        if answers.is_empty() {
+            "no answer".to_string()
+        } else {
+            answers
+                .iter()
+                .map(|(ecu, c)| {
+                    let a = ecu.map_or("?".into(), |a| format!("{a:02X}"));
+                    match c {
+                        Cleared::Yes => format!("ECU {a} cleared"),
+                        Cleared::Refused(code) => format!("ECU {a} refused ({code:02X})"),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
+    ));
+    let ecus = answers
+        .into_iter()
+        .map(|(address, c)| ClearedEcu {
+            address,
+            refused: match c {
+                Cleared::Yes => None,
+                Cleared::Refused(code) => Some(code),
+            },
+        })
+        .collect();
+    // The ECU may need a moment; codes that cannot be read now are read on the next press.
+    let codes = read_all_codes(client, layout).ok();
+    Ok(ClearInfo { ecus, codes })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Consult II probe (docs/protocol.md §11)
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeInfo {
+    /// Report file name in `Consult II\`.
+    file: String,
+    answered: bool,
+    ecu_id: Option<String>,
+    /// Local identifiers that answered.
+    local_ids: usize,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProbeProgress {
+    done: usize,
+    total: usize,
+}
+
+#[tauri::command]
+pub async fn consult_probe(state: State<'_, AppState>) -> CmdResult<ProbeInfo> {
+    ask(state, Cmd::Probe).await?
+}
+
+/// OBD values right before the probe, to match Consult II bytes against later.
+const SNAPSHOT_PIDS: [u8; 14] = [
+    0x0C, 0x0D, 0x05, 0x0F, 0x10, 0x11, 0x04, 0x0E, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15,
+];
+
+fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ProbeInfo> {
+    let mut text = format!(
+        "Shindan {} - Consult II probe (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
+        env!("CARGO_PKG_VERSION"),
+        Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        ctx.info.protocol,
+        ctx.info.key_bytes,
+        ctx.info.ecu.map_or("?".into(), |a| format!("{a:02X}")),
+    );
+    for pid in SNAPSHOT_PIDS {
+        let Ok(answers) = client.current(pid) else {
+            continue;
+        };
+        for a in answers.iter().filter(|a| a.ecu == ctx.info.ecu) {
+            let hex = a
+                .data
+                .iter()
+                .map(|b| format!("{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let values = params_of(pid, ctx.layout)
+                .into_iter()
+                .filter_map(|p| p.decode(&a.data).map(|v| format!("{} = {v:.2} {}", p.id, p.unit)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            text.push_str(&format!("  01 {pid:02X}: {hex}  ({values})\r\n"));
+        }
+    }
+    applog::write("Consult II probe: start");
+    let app = ctx.app.clone();
+    let probe = consult::probe(client.bus_mut(), ctx.wake, &mut |done, total| {
+        let _ = app.emit("probe-progress", ProbeProgress { done, total });
+    });
+    // OBD comes back the way it was opened, whatever the probe did.
+    let mut back = false;
+    for _ in 0..3 {
+        if client
+            .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
+            .is_ok()
+        {
+            back = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let probe = probe?;
+    text.push_str("\r\nConsult II:\r\n");
+    text.push_str(&probe.to_text().replace('\n', "\r\n"));
+    let name = format!("{}.txt", Local::now().format("%Y-%m-%d %H-%M-%S"));
+    let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
+    std::fs::write(&path, text).map_err(|e| ui_error("files", e.to_string()))?;
+    applog::write(&format!(
+        "Consult II probe: {}, {} local ids, report {name}; OBD {}",
+        if probe.tester.is_some() {
+            "answered"
+        } else {
+            "no answer"
+        },
+        probe.local_ids().len(),
+        if back { "back" } else { "not back" }
+    ));
+    if !back {
+        return Err(ui_error("no-answer", "OBD did not come back after the probe"));
+    }
+    Ok(ProbeInfo {
+        file: name,
+        answered: probe.tester.is_some(),
+        ecu_id: probe.ecu_id(),
+        local_ids: probe.local_ids().len(),
+    })
+}
+
 #[tauri::command]
 pub async fn add_mark(state: State<'_, AppState>, text: String) -> CmdResult<u64> {
     ask(state, move |reply| Cmd::Mark(text, reply)).await?
@@ -630,6 +797,12 @@ fn restore<L: Link>(
                 }
                 Cmd::Mark(text, reply) => {
                     let _ = reply.send(mark_now(live, &text));
+                }
+                Cmd::ClearCodes(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
+                Cmd::Probe(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
             }
         }
@@ -813,6 +986,25 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 log_finished(&file);
                 let _ = reply.send(file);
                 quiet_since = Instant::now();
+            }
+            Some(Cmd::ClearCodes(reply)) => {
+                let r = if live.is_some() {
+                    Err(ui_error("busy", "live data is running"))
+                } else {
+                    clear_and_reread(&mut client, ctx.layout)
+                };
+                quiet_since = Instant::now();
+                let _ = reply.send(r);
+            }
+            Some(Cmd::Probe(reply)) => {
+                let r = if live.is_some() {
+                    Err(ui_error("busy", "live data is running"))
+                } else {
+                    run_probe(&mut client, &ctx)
+                };
+                quiet_since = Instant::now();
+                keep_alive_misses = 0;
+                let _ = reply.send(r);
             }
             Some(Cmd::Mark(text, reply)) => {
                 let _ = reply.send(mark_now(&mut live, &text));

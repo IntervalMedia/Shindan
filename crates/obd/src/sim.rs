@@ -40,6 +40,21 @@ pub struct SimConfig {
     pub p2: Duration,
     /// Pause between the bytes of one answer (P1). Real ECUs are slower than the line.
     pub p1: Duration,
+    /// Answers a Consult II session (physical fast init to its own address). Made up: nothing is
+    /// known yet about what a real ECM answers (`docs/protocol.md` §11).
+    pub consult: Option<ConsultSim>,
+    /// Refuse mode 04 with `7F 04 22` (conditions not correct), as with the engine running.
+    pub refuse_clear: bool,
+}
+
+/// The made-up Consult II side of the simulated ECU.
+#[derive(Debug, Clone)]
+pub struct ConsultSim {
+    pub key_bytes: [u8; 2],
+    /// ECU ID returned by `1A 81` (5 characters).
+    pub ecu_id: String,
+    /// Local identifiers that answer `21 xx`.
+    pub local_ids: BTreeSet<u8>,
 }
 
 impl SimConfig {
@@ -69,6 +84,12 @@ impl SimConfig {
             cvns: vec![[0x12, 0x34, 0xAB, 0xCD]],
             p2: Duration::from_millis(30),
             p1: Duration::ZERO,
+            consult: Some(ConsultSim {
+                key_bytes: [0xEA, 0x8F],
+                ecu_id: "SIM01".into(),
+                local_ids: [0x01, 0x02, 0x10].into_iter().collect(),
+            }),
+            refuse_clear: false,
         }
     }
 
@@ -104,6 +125,8 @@ impl SimConfig {
             cvns: vec![],
             // Bytes arrived 16 ms apart, one or two at a time (the cable's USB latency).
             p1: Duration::from_millis(16),
+            // Not known yet whether it answers Consult II (§11): the probe will tell.
+            consult: None,
             ..Self::demo()
         }
     }
@@ -158,6 +181,8 @@ pub struct SimEcu {
     tx: Vec<u8>,
     tx_start: Duration,
     state: State,
+    /// Session opened by a physical fast init (Consult II): the tester address it came from.
+    consult_peer: Option<u8>,
     last_request: Duration,
     /// Every payload the ECU received, wake-up included: the allow-list test reads this.
     pub received: Vec<Vec<u8>>,
@@ -180,6 +205,7 @@ impl SimEcu {
             tx: Vec::new(),
             tx_start: Duration::ZERO,
             state: State::Idle,
+            consult_peer: None,
             last_request: Duration::ZERO,
             received: Vec::new(),
             wire: Vec::new(),
@@ -258,7 +284,9 @@ impl SimEcu {
     }
 
     fn frame(&self, data: &[u8]) -> Vec<u8> {
-        let mut m = if self.kwp() {
+        let mut m = if let Some(peer) = self.consult_peer {
+            vec![0x80 | data.len() as u8, peer, self.cfg.address]
+        } else if self.kwp() {
             vec![0x80 | data.len() as u8, TESTER, self.cfg.address]
         } else {
             vec![
@@ -308,6 +336,15 @@ impl SimEcu {
         self.state = State::AwaitInvertedKb2;
     }
 
+    /// A wake-up pulse ends an open session: whatever comes next is a new wake-up.
+    fn line_held_low(&mut self) {
+        if self.state == State::Session {
+            self.state = State::Idle;
+            self.consult_peer = None;
+            self.tx.clear();
+        }
+    }
+
     /// Lets time pass: queued bytes arrive in order, each after its own pause.
     fn advance(&mut self, d: Duration) {
         self.now += d;
@@ -342,7 +379,7 @@ impl SimEcu {
             }
         }
         while !self.tx.is_empty() {
-            let (payload, used) = if self.kwp() || self.state == State::Idle {
+            let (payload, used) = if self.kwp() || self.state == State::Idle || self.consult_peer.is_some() {
                 let Some(total) = frame::kwp_total_len(&self.tx) else {
                     return;
                 };
@@ -350,8 +387,22 @@ impl SimEcu {
                     return;
                 }
                 let msg: Vec<u8> = self.tx.drain(..total).collect();
+                let physical = msg[0] & 0xC0 == 0x80;
                 match frame::parse_kwp(&msg) {
-                    Ok(p) if p.target == Some(OBD_FUNCTIONAL) && p.source == Some(TESTER) => (p.data, true),
+                    Ok(p) if !physical && p.target == Some(OBD_FUNCTIONAL) && p.source == Some(TESTER) => {
+                        if p.data == [0x81] {
+                            self.consult_peer = None;
+                        }
+                        (p.data, true)
+                    }
+                    Ok(p) if physical && self.cfg.consult.is_some() && p.target == Some(self.cfg.address) => {
+                        if p.data == [0x81] {
+                            self.consult_peer = p.source;
+                        } else if self.consult_peer.is_none() || self.consult_peer != p.source {
+                            continue;
+                        }
+                        (p.data, true)
+                    }
                     _ => (Vec::new(), false),
                 }
             } else {
@@ -381,18 +432,29 @@ impl SimEcu {
         }
         if !self.in_session() {
             self.state = State::Idle;
+            self.consult_peer = None;
             return;
         }
         self.last_request = self.now;
-        let answers = self.answer(payload);
+        let answers = if self.consult_peer.is_some() {
+            self.consult_answer(payload)
+        } else {
+            self.answer(payload)
+        };
         let framed = answers.iter().map(|d| self.frame(d)).collect();
         self.queue(framed);
+        // StopCommunication: the session ends once the answer is out.
+        if self.consult_peer.is_some() && payload == [0x82] {
+            self.state = State::Idle;
+            self.consult_peer = None;
+        }
     }
 
     fn start_communication(&mut self) {
         let pulses = self.pulses();
         self.edges.clear();
-        if self.cfg.protocol != Protocol::Kwp2000Fast {
+        let consult = self.consult_peer.is_some();
+        if !consult && self.cfg.protocol != Protocol::Kwp2000Fast {
             self.rejected = Some("fast init not supported".into());
             return;
         }
@@ -416,7 +478,10 @@ impl SimEcu {
         }
         self.state = State::Session;
         self.last_request = self.now;
-        let [kb1, kb2] = self.cfg.key_bytes;
+        let [kb1, kb2] = match &self.cfg.consult {
+            Some(c) if consult => c.key_bytes,
+            _ => self.cfg.key_bytes,
+        };
         let m = self.frame(&[0xC1, kb1, kb2]);
         self.queue(vec![m]);
     }
@@ -537,8 +602,35 @@ impl SimEcu {
             .collect()
     }
 
+    /// Consult II answers (made up, see [`ConsultSim`]).
+    fn consult_answer(&mut self, payload: &[u8]) -> Vec<Vec<u8>> {
+        let Some(c) = self.cfg.consult.clone() else {
+            return vec![];
+        };
+        match *payload {
+            [0x1A, 0x81] => {
+                let mut m = vec![0x5A, 0x81];
+                m.extend(c.ecu_id.bytes());
+                vec![m]
+            }
+            [0x21, id] if c.local_ids.contains(&id) => {
+                // Engine speed, coolant and a counter, packed in made-up ways per identifier.
+                let rpm = self.engine(0x0C).unwrap_or_default();
+                let ect = self.engine(0x05).unwrap_or_default();
+                let mut m = vec![0x61, id];
+                m.extend(rpm);
+                m.extend(ect);
+                m.push(id);
+                vec![m]
+            }
+            [0x82] => vec![vec![0xC2]],
+            [sid, ..] => vec![vec![0x7F, sid, 0x12]],
+            [] => vec![],
+        }
+    }
+
     /// Data of the answer messages (without framing).
-    fn answer(&self, payload: &[u8]) -> Vec<Vec<u8>> {
+    fn answer(&mut self, payload: &[u8]) -> Vec<Vec<u8>> {
         let freeze_pids: BTreeSet<u8> = if self.cfg.freeze_dtc.is_some() {
             [0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0C, 0x0D, 0x11]
                 .into_iter()
@@ -592,6 +684,17 @@ impl SimEcu {
                 vec![m]
             }
             [0x02, ..] => vec![],
+            [0x04] if self.cfg.refuse_clear => vec![vec![0x7F, 0x04, 0x22]],
+            [0x04] => {
+                self.cfg.stored.clear();
+                self.cfg.pending.clear();
+                self.cfg.freeze_dtc = None;
+                self.cfg.monitors_incomplete = self.cfg.monitors_supported;
+                if let Some(r) = self.cfg.readiness.as_mut() {
+                    r[0] = 0;
+                }
+                vec![vec![0x44]]
+            }
             [0x03] => self.dtc_messages(0x43, &self.cfg.stored),
             [0x07] => self.dtc_messages(0x47, &self.cfg.pending),
             [0x09, 0x00] => {
@@ -631,6 +734,7 @@ impl Link for SimEcu {
         if self.baud == ZERO_BYTE_BAUD {
             // Start bit and eight zero bits: 25 ms low.
             if bytes.contains(&0x00) {
+                self.line_held_low();
                 self.edges.push((self.now, true));
                 self.edges.push((self.now + Duration::from_micros(25_000), false));
             }
@@ -695,6 +799,9 @@ impl Link for SimEcu {
         if on && self.cfg.echo {
             // A K-K-L cable reads the low line as a zero byte with a framing error.
             self.rx.push_back((Duration::ZERO, 0x00));
+        }
+        if on {
+            self.line_held_low();
         }
         if self.low_at(self.now) != on || self.edges.is_empty() {
             self.edges.push((self.now, on));

@@ -1393,3 +1393,72 @@ button.primary.danger {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* Clearing codes */
+.clear-open {
+  margin-left: auto;
+}
+.clear-confirm,
+.clear-result {
+  flex-basis: 100%;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.clear-confirm {
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  display: grid;
+  gap: 6px;
+}
+.clear-confirm p,
+.clear-result p {
+  margin: 0;
+}
+.clear-result {
+  background: var(--card);
+  border-left: 3px solid var(--ok);
+}
+
+/* Consult II probe */
+.consult {
+  max-width: 760px;
+}
+.consult h2 {
+  margin-top: 0;
+}
+.consult-steps {
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.consult-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.consult-progress .bar {
+  width: 220px;
+  height: 8px;
+  background: var(--line);
+  position: relative;
+}
+.consult-progress .bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--main);
+}
+.consult-result {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--card);
+  border-left: 3px solid var(--muted);
+}
+.consult-result.ok {
+  border-left-color: var(--ok);
+}
+.consult-result p {
+  margin: 4px 0;
+}
+
+.panel-bar {
+  flex-wrap: wrap;
+}

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::frame::{self, checksum, OBD_FUNCTIONAL};
+use crate::frame::{self, checksum, Address, OBD_FUNCTIONAL};
 use crate::link::Link;
 
 /// Message baud rate of every protocol here.
@@ -142,6 +142,8 @@ pub struct Bus<L: Link> {
     session: Option<Session>,
     /// Bytes already read that belong to the next answer (K-4).
     pending: VecDeque<u8>,
+    /// Header of KWP2000 requests: OBD functional, or one ECU (Consult II, §11).
+    address: Address,
 }
 
 /// The ISO 9141-2 / ISO 14230 5-baud address of the OBD ECUs.
@@ -163,6 +165,7 @@ impl<L: Link> Bus<L> {
             timing,
             session: None,
             pending: VecDeque::new(),
+            address: Address::OBD,
         }
     }
 
@@ -191,6 +194,7 @@ impl<L: Link> Bus<L> {
     /// what each attempt heard (K-10): silence, only the cable's echo, or which bytes.
     pub fn connect(&mut self, order: &[Protocol], wake: Wake) -> Result<Session> {
         self.session = None;
+        self.address = Address::OBD;
         let mut slow_tried = false;
         let mut heard = Vec::new();
         for &p in order {
@@ -213,6 +217,24 @@ impl<L: Link> Bus<L> {
             }
         }
         Err(Error::NoAnswer(heard))
+    }
+
+    /// Fast init addressed to one ECU (ISO 14230-2 physical addressing): Nissan Consult II, §11.
+    /// Every request of the session then goes to that ECU.
+    pub fn connect_to(&mut self, address: Address, wake: Wake) -> Result<Session> {
+        self.session = None;
+        self.address = address;
+        match self.fast_init(wake) {
+            Ok(s) => {
+                self.session = Some(s.clone());
+                Ok(s)
+            }
+            Err(e @ Error::Io(_)) => Err(e),
+            Err(e) => Err(Error::NoAnswer(vec![format!(
+                "fast init to {:02X}: {e}",
+                address.target
+            )])),
+        }
     }
 
     /// Forgets the session. No message is sent: the ECU closes it by itself after P3max (5 s).
@@ -254,7 +276,10 @@ impl<L: Link> Bus<L> {
         // The wake-up pattern comes back from the cable as junk.
         self.link.discard_input()?;
         let mut echo = None;
-        self.send(&frame::kwp_request(&[START_COMMUNICATION]), &mut echo)?;
+        self.send(
+            &frame::kwp_request_to(self.address, &[START_COMMUNICATION]),
+            &mut echo,
+        )?;
         let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max, &|_| None)? {
             Some(m) => m,
             None if echo == Some(true) => return Err(Error::Silent("only the cable's echo came back")),
@@ -346,7 +371,7 @@ impl<L: Link> Bus<L> {
         self.wait_quiet()?;
         let msg = match session.protocol {
             Protocol::Iso9141 => frame::iso9141_request(payload),
-            _ => frame::kwp_request(payload),
+            _ => frame::kwp_request_to(self.address, payload),
         };
         let mut echo = Some(session.echo);
         self.send(&msg, &mut echo)?;
