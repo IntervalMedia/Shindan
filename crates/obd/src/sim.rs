@@ -103,7 +103,7 @@ impl SimConfig {
     }
 
     /// What the engine ECU of an Infiniti FX35 S50 2003 (VQ35DE) showed on 2026-12-02
-    /// (`docs/protocol.md` §10): ISO 9141-2 only, key bytes `08 08`, address `10`, these PIDs,
+    /// (`docs/DIARY.md`, 2026-12-02 morning): ISO 9141-2 only, key bytes `08 08`, address `10`, these PIDs,
     /// no VIN, two calibration IDs, answer bytes 16 ms apart. The engine values stay the
     /// simulator's own; CVNs were not read, so the simulator reports none.
     pub fn fx35_2003() -> Self {

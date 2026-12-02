@@ -1,0 +1,66 @@
+# Development diary
+
+Sessions on real cars: conditions, what the car answered, what changed because of it. The rules
+that came out of them are in `docs/protocol.md`, where they cite this file as [FX35]. Raw logs and
+recordings stay with the car's owner; one short recording is in `fixtures/` for the tests.
+
+Car: Infiniti FX35 S50 2003, VQ35DE, engine ECU. Cable: K-K-L "VAG COM KKL 409.1" (FTDI), Windows 11.
+
+## 2026-12-02, morning — first connection (0.1.0 pre-release)
+
+Engine at idle, warming up (coolant 66–67 °C); USB latency timer at the default 16 ms.
+
+| Item | What the car showed |
+|---|---|
+| Protocol | ISO 9141-2, 5-baud init, key bytes `08 08`. The ISO 14230 fast init gets only the cable's echo back, with the break wake-up and with the "byte 00 at 360 baud" one |
+| ECUs answering | `10` only |
+| 5-baud timing | sync `55` about 220 ms after the address |
+| Answer timing | first byte about 30 ms after the request; bytes 16 ms apart, one or two at a time (the USB latency timer) |
+| Supported PIDs | `01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 14 15 18 19 1C 21` |
+| O2 sensors | PIDs 14, 15, 18, 19: banks 1 and 2, sensors 1 and 2; sensor 2 not used for trim (B = `FF`) |
+| Mode 09 | items 03–06 (no VIN); calibration IDs `1CG071` and `RX1001`; CVN not received |
+| Modes 03 / 07 | no codes |
+| Freeze frame | none (PID 02 = `00 00`) |
+| PID 01 | `02 06 64 20` — open question, `docs/protocol.md` §9 |
+| Speed | about 3 requests per second |
+
+Bugs found and fixed:
+
+- An ISO 9141-2 answer ended too early when its first bytes added up to the next byte: always for
+  PID 04 ("bad message: 2 bytes"). Fix: the length comes from SAE J1979 (K-7).
+- A repeated request could start while the ECU was still sending a long answer ("cable echo"
+  errors). Fix: wait for a quiet line before each request, and longer after an error (K-5, K-11).
+- Two calibration IDs were shown run together. Fix: 16 bytes each (O-5).
+
+## 2026-12-02, mid-morning — after the fixes
+
+Latency timer set to 1 ms. 18 PIDs of live data, no errors, about 300 ms per request — 100 ms of
+it the wait for a second ECU that never answers. Fix: stop waiting once every ECU that answered
+`01 00` has answered (K-12).
+
+Open: "connection lost: no answer to keep-alive" 17 s after live data stopped; not known whether
+the ignition had been switched off. Since 0.2.0 the app restores the link by itself (K-13).
+
+## 2026-12-02, afternoon — clearing codes and the Consult II probe (0.3.0)
+
+- Live data: one request every 195 ms (median), with K-12 and the 1 ms latency timer.
+- Mode 04 (clear codes), ignition on, engine stopped: the ECU answered `44`; the codes read right
+  after were empty.
+- Consult II probe, three runs (idle cold, idle warm, rolling at 6 km/h), identical answers. After
+  each run the OBD session came back by itself.
+
+| Request | Answer |
+|---|---|
+| fast init to `10` from `FC` | `C1 5D 8F`: the ECM speaks KWP2000 by its own address, key bytes `5D 8F` |
+| `1A 81` | `5A` + "1CG071" — the same text as the OBD calibration ID; no echo of `81` |
+| `1A 80` | `5A 00 00` |
+| `1A 82` | `5A` + "1CG07110" + `FF` ×6 + `00 00` |
+| `1A 83` | `7F 1A 94` (a code outside ISO 14230-3) |
+| `1A 84`…`1A 9F` | `7F 1A 10` (general reject) |
+| `21 00`…`21 FF` | `7F 21 12`, every one (sub-function not supported / invalid format) |
+| `82` | `C2` |
+
+Consult II is there, but `21 xx` alone reads nothing. Code `12` is about the request's format,
+not an unknown service (that would be `11`). Next: C-6, the four-byte form `21 xx 04 01`
+(`docs/protocol.md` §11, added in 0.5.0). The ECU ID was cut to "CG071" in 0.3.0 (it has no echo of
+`81`); fixed in 0.4.0.

@@ -36,8 +36,7 @@ Sources:
   EC-123…EC-134 (CONSULT-II functions and data monitor), EC-125 (CONSULT-II converter), EC-135/136
   (generic scan tool: ISO 9141, modes), EC-138 (reference values), EC-144 (specification values).
   The manual's text is not copied into this repository.
-- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU), 2026-12-02. The raw logs stay with the owner; one idle recording is in `fixtures/fx35/`.
-  First connection 2026-12-02, results in §10.
+- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `docs/DIARY.md`.
 
 ## 1. Physical link
 
@@ -181,23 +180,10 @@ each with its page number.
 | Consult II: ECU address, service set, identifier table | Stage 3, read-only, after its own specification in this file. |
 | Consult I on pins 12/13 for the other ECUs | Stage 4: needs another cable; pinout from the GI section of the manual. |
 
-## 10. Infiniti FX35 S50 2003 (VQ35DE) — what the car showed [FX35]
+## 10. Sessions on the car
 
-First connection 2026-12-02, engine at idle and warming up.
-
-| Item | Value |
-|---|---|
-| Protocol | ISO 9141-2, 5-baud init, key bytes `08 08`; fast init: no answer |
-| Engine ECU address | `10` (the only one answering) |
-| 5-baud timing | sync `55` about 220 ms after the address (W1 ≤ 300 ms) |
-| Answer timing | first byte about 30 ms after our request (P2); bytes 16 ms apart in one- or two-byte chunks (cable latency timer at the default 16 ms) |
-| Speed | about 3 requests per second |
-| Supported PIDs | `01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 14 15 18 19 1C 21` |
-| O2 sensors | PIDs 14, 15, 18, 19 answer: bank 1 and 2, sensors 1 and 2 (PID 13 not read yet); sensor 2 is not used for trim (B = `FF`) |
-| Mode 09 | items 03–06 supported (no VIN); calibration IDs `1CG071`, `RX1001` |
-| Modes 03 / 07 | no codes (single message `43 00 00 00 00 00 00`) |
-| Freeze frame | none (PID 02 = `00 00`) |
-| PID 01 | `02 06 64 20` (see §9) |
+What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules above cite it as
+[FX35].
 
 ## 11. Consult II on the engine ECU
 
@@ -248,23 +234,8 @@ identifier), `2E`/`3B`/`3D` (writes), `30` (actuator control), `31`–`33` (rout
 (programming). Active tests from the manual ("ACTIVE TEST") come only after their own specification
 and the owner's approval.
 
-### 11.3 What the FX35 answered (2026-12-02) [FX35]
+### 11.3 What is known so far [FX35]
 
-Three probes (idle cold, idle warm, rolling at 6 km/h), identical. Live data in the same session: one request every 195 ms (median).
-
-| Request | Answer |
-|---|---|
-| fast init to `10` from `FC` | `C1 5D 8F`: the ECM speaks KWP2000 by its own address, key bytes `5D 8F` |
-| `1A 81` | `5A` + "1CG071" — the same text as the OBD calibration ID; no echo of `81` |
-| `1A 80` | `5A 00 00` |
-| `1A 82` | `5A` + "1CG07110" + `FF` ×6 + `00 00` |
-| `1A 83` | `7F 1A 94` (a code outside ISO 14230-3) |
-| `1A 84`…`1A 9F` | `7F 1A 10` (general reject) |
-| `21 00`…`21 FF` | `7F 21 12` every one (sub-function not supported / invalid format) |
-| `82` | `C2` |
-
-So Consult II is there, but `21 xx` alone reads nothing. Code `12` is about the request's format,
-not an unknown service (that would be `11`). nisprog reads a Nissan ECM with
-`21 81 04 01` after defining identifier `81` with the Nissan service `AC` [NISPROG]: the data
-requests carry two more bytes, and the identifier is defined first. Both are **unconfirmed** for
-this ECM; the next step (C-6 and on) needs its own specification and approval.
+The ECM answers the physical fast init from `FC` (key bytes `5D 8F`) and `1A 81` (its ID, the same
+text as the OBD calibration ID), but refuses every `21 00`…`21 FF` with `7F 21 12`: invalid
+format, not an unknown service. Hence C-6. Details in `docs/DIARY.md`.
