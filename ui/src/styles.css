@@ -1462,3 +1462,150 @@ button.primary.danger {
 .panel-bar {
   flex-wrap: wrap;
 }
+
+/* Dials after the instrument cluster */
+.gauge {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.gauge svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+}
+.gauge figcaption {
+  font-size: 13px;
+  color: var(--muted);
+}
+.g-face {
+  fill: #141617;
+}
+.g-rim {
+  fill: none;
+  stroke: #c8c3bd;
+  stroke-opacity: 0.35;
+  stroke-width: 1.2;
+}
+.g-tick {
+  stroke: #ff9a4d;
+  stroke-width: 1.4;
+  stroke-linecap: butt;
+}
+.g-tick.major {
+  stroke-width: 2.6;
+}
+.g-tick.red {
+  stroke: #ffb0a8;
+}
+.g-red {
+  fill: none;
+  stroke: #e8202a;
+  stroke-width: 7;
+}
+.g-num {
+  fill: #ff9a4d;
+  font-family: var(--font-num);
+  font-size: 15px;
+}
+.g-label {
+  fill: #ff9a4d;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+}
+.g-readout {
+  fill: #f2efe9;
+  font-family: var(--font-num);
+  font-size: 17px;
+  font-weight: 600;
+}
+.g-needle {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transition: transform 0.3s linear;
+}
+.g-needle line {
+  stroke: #ff2b1f;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+.g-hub {
+  fill: #2a2d30;
+  stroke: #ff2b1f;
+  stroke-width: 1;
+}
+.gauge.alarm .g-face {
+  animation: gauge-alarm 1s steps(2, start) infinite;
+}
+@keyframes gauge-alarm {
+  50% {
+    fill: #4a1720;
+  }
+}
+.tiles-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+}
+.live-dials {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 320px));
+  gap: 18px;
+}
+.seg.view-switch.dark button {
+  background: transparent;
+  color: #eceae7;
+  border-color: #4a4f54;
+  font-size: 15px;
+  padding: 9px 14px;
+}
+.seg.view-switch.dark button.on {
+  background: #812336;
+  border-color: #812336;
+}
+.drive-dials {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 20px;
+}
+.drive-dials .gauge svg {
+  max-width: none;
+  max-height: calc(100vh - 230px);
+}
+.drive-dials .gauge figcaption {
+  color: #a7a29c;
+  font-size: 16px;
+}
+.drive-side {
+  display: grid;
+  gap: 14px;
+  min-width: 200px;
+}
+.drive-mini {
+  background: #222527;
+  border: 1px solid #33373a;
+  border-top: 4px solid #812336;
+  padding: 10px 16px;
+  display: grid;
+}
+.drive-mini span {
+  color: #a7a29c;
+  font-size: 15px;
+}
+.drive-mini b {
+  font-size: 40px;
+  color: #fff;
+}
+.drive-mini small {
+  color: #a7a29c;
+}
+.drive-mini.alarm {
+  border-color: #ff4d5e;
+  animation: drive-alarm 1s steps(2, start) infinite;
+}

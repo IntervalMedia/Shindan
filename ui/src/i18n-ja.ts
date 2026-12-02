@@ -249,6 +249,12 @@ export const ja: Dict = {
     saved: (f) => `レポート：Consult II\\${f}`,
     openFolder: "フォルダーを開く",
   },
+  gauges: {
+    view: "表示",
+    digits: "数字",
+    gauges: "メーター",
+    choose: "メーター表示にはエンジン回転数と車速を選んでください。",
+  },
   chart: {
     zoomIn: "拡大",
     zoomOut: "縮小",

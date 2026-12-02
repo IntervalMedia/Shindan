@@ -252,6 +252,12 @@ const ru = {
     saved: (f: string) => `Отчёт: Consult II\\${f}`,
     openFolder: "Открыть папку",
   },
+  gauges: {
+    view: "Вид",
+    digits: "Цифры",
+    gauges: "Приборы",
+    choose: "Для приборов выберите обороты и скорость.",
+  },
   chart: {
     zoomIn: "Крупнее",
     zoomOut: "Мельче",
@@ -563,6 +569,12 @@ const en: Dict = {
     silent: "The ECU did not answer Consult II. That is a result too: the report shows what came back on each attempt.",
     saved: (f) => `Report: Consult II\\${f}`,
     openFolder: "Open folder",
+  },
+  gauges: {
+    view: "View",
+    digits: "Numbers",
+    gauges: "Dials",
+    choose: "For the dials, choose engine speed and vehicle speed.",
   },
   chart: {
     zoomIn: "Zoom in",

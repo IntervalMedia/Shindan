@@ -6,9 +6,42 @@ import { useEffect, useRef, useState } from "react";
 import type { LinkEvent, ParamInfo } from "./api";
 import { alarmState, useAlarms } from "./alarms";
 import { clock, formatValue } from "./format";
+import { Gauge, SPEEDO, TACH } from "./Gauge";
 import { paramName, unitName, type Dict } from "./i18n";
 
 const SLOTS_KEY = "shindan.driveParams";
+const VIEW_KEY = "shindan.driveView";
+
+export type DialView = "digits" | "gauges";
+
+export function loadView(key: string): DialView {
+  try {
+    return localStorage.getItem(key) === "gauges" ? "gauges" : "digits";
+  } catch {
+    return "digits";
+  }
+}
+
+export function saveView(key: string, v: DialView) {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    // Storage unavailable: lasts until the program closes.
+  }
+}
+
+/// Numbers or the instrument cluster's dials.
+export function ViewSwitch({ t, view, onChange, dark }: { t: Dict; view: DialView; onChange(v: DialView): void; dark?: boolean }) {
+  return (
+    <div className={`seg view-switch ${dark ? "dark" : ""}`} role="group" aria-label={t.gauges.view}>
+      {(["digits", "gauges"] as const).map((v) => (
+        <button key={v} className={v === view ? "on" : ""} onClick={() => onChange(v)}>
+          {t.gauges[v]}
+        </button>
+      ))}
+    </div>
+  );
+}
 const DEFAULT_SLOTS = ["rpm", "speed", "ect", "load"];
 
 function loadSlots(): string[] {
@@ -44,6 +77,13 @@ export function Drive({ t, params, latest, now, live, canStart, recordingFile, l
     loadSlots().map((id, i) => (shown.some((p) => p.id === id) ? id : (shown[i]?.id ?? id))),
   );
   const [choosing, setChoosing] = useState<number | null>(null);
+  const [view, setView] = useState<DialView>(() => loadView(VIEW_KEY));
+  const changeView = (v: DialView) => {
+    setView(v);
+    saveView(VIEW_KEY, v);
+  };
+  const has = (id: string) => shown.some((p) => p.id === id);
+  const dials = view === "gauges" && (has("rpm") || has("speed"));
   const [placed, setPlaced] = useState<string | null>(null);
   const { alarms } = useAlarms();
 
@@ -93,6 +133,7 @@ export function Drive({ t, params, latest, now, live, canStart, recordingFile, l
         <span className="num drive-clock">{live ? clock(now) : "—"}</span>
         {link?.state === "lost" && <span className="drive-link">{t.drive.linkLost}</span>}
         <span className="spacer" />
+        <ViewSwitch t={t} view={view} onChange={changeView} dark />
         {live ? (
           <button className="drive-btn" onClick={onStop}>
             ■ {t.live.stop}
@@ -109,6 +150,29 @@ export function Drive({ t, params, latest, now, live, canStart, recordingFile, l
 
       {shown.length === 0 ? (
         <p className="drive-empty">{t.drive.nothingPolled}</p>
+      ) : dials ? (
+        <div className="drive-dials">
+          {has("rpm") && (
+            <Gauge scale={TACH} id="rpm" value={latest.rpm} label="x1000r/min" title={paramName(t, "rpm")} alarm={!!alarmState(alarms.rpm, latest.rpm)} />
+          )}
+          {has("speed") && (
+            <Gauge scale={SPEEDO} id="speed" value={latest.speed} label="km/h" title={paramName(t, "speed")} alarm={!!alarmState(alarms.speed, latest.speed)} />
+          )}
+          <div className="drive-side">
+            {slots
+              .filter((id) => id !== "rpm" && id !== "speed")
+              .map((id) => {
+                const p = shown.find((x) => x.id === id);
+                if (!p) return null;
+                return (
+                  <div key={id} className={`drive-mini ${alarmState(alarms[id], latest[id]) ? "alarm" : ""}`}>
+                    <span>{paramName(t, id)}</span>
+                    <b className="num">{formatValue(id, latest[id])}</b> <small>{unitName(t, p.unit)}</small>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
       ) : (
         <div className="drive-grid">
           {slots.map((id, i) => {

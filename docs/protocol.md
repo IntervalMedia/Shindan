@@ -251,3 +251,24 @@ and the owner's approval.
 
 NissECU (github.com/MichShav/NissECU): its "Consult-II" is the Consult I command set (`FF FF EF`,
 `5A`, `D0`) with register scales that cite nothing; it does not match [NISPROG] or [SCANTECH].
+
+### 11.4 What the FX35 answered (2026-12-02) [FX35]
+
+Three probes, identical; `fixtures/fx35/2026-12-02-consult`.
+
+| Request | Answer |
+|---|---|
+| fast init to `10` from `FC` | `C1 5D 8F`: the ECM speaks KWP2000 by its own address, key bytes `5D 8F` |
+| `1A 81` | `5A` + "1CG071" — the same text as the OBD calibration ID; no echo of `81` |
+| `1A 80` | `5A 00 00` |
+| `1A 82` | `5A` + "1CG07110" + `FF` ×6 + `00 00` |
+| `1A 83` | `7F 1A 94` (a code outside ISO 14230-3) |
+| `1A 84`…`1A 9F` | `7F 1A 10` (general reject) |
+| `21 00`…`21 FF` | `7F 21 12` every one (sub-function not supported / invalid format) |
+| `82` | `C2` |
+
+So Consult II is there, but `21 xx` alone reads nothing. Code `12` is about the request's format,
+not an unknown service (that would be `11`). nisprog reads a Nissan ECM with
+`21 81 04 01` after defining identifier `81` with the Nissan service `AC` [NISPROG]: the data
+requests carry two more bytes, and the identifier is defined first. Both are **unconfirmed** for
+this ECM; the next step (C-6 and on) needs its own specification and approval.

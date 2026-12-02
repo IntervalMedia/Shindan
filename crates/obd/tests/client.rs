@@ -481,3 +481,18 @@ fn consult_probe_reports_silence() {
     assert_eq!(probe.no_answer.len(), 2, "{:?}", probe.no_answer);
     assert!(probe.to_text().starts_with("session: no answer"));
 }
+
+#[test]
+fn ecu_id_as_the_fx35_ecm_sends_it() {
+    // 2026-12-02, fixtures/fx35/2026-12-02-consult: `1A 81 -> 5A 31 43 47 30 37 31`.
+    let probe = consult::Probe {
+        tester: Some(0xFC),
+        key_bytes: Some([0x5D, 0x8F]),
+        no_answer: vec![],
+        entries: vec![consult::Entry {
+            request: vec![0x1A, 0x81],
+            reply: Reply::Positive(vec![0x5A, 0x31, 0x43, 0x47, 0x30, 0x37, 0x31]),
+        }],
+    };
+    assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
+}

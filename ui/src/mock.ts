@@ -40,7 +40,7 @@ function value(id: string, t: number): number {
     case "stft2": return 4 * wave(1.9);
     case "ltft2": return 10.9;
     case "rpm": return 690 + 12 * wave(3.1);
-    case "speed": return 0;
+    case "speed": return Math.max(0, 55 + 45 * wave(23));
     case "timing": return 10 + 1.5 * wave(2.9);
     case "iat": return 31;
     case "maf": return 3.2 + 0.15 * wave(2.3);

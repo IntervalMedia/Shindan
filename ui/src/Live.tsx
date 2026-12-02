@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import type { ParamInfo, Series } from "./api";
 import { alarmState, parseLimit, setAlarm, setAlarmSound, useAlarms, type Alarm } from "./alarms";
 import { Chart, type Lane } from "./Chart";
+import { loadView, saveView, ViewSwitch, type DialView } from "./Drive";
+import { Gauge, SPEEDO, TACH } from "./Gauge";
 import { clock, formatText, formatValue } from "./format";
 import { paramName, unitName, type Dict } from "./i18n";
 
@@ -215,8 +217,12 @@ interface Props extends Omit<LiveBarProps, "canStart"> {
   windowMs: number;
 }
 
+const VIEW_KEY = "shindan.liveView";
+
 export function Live(p: Props) {
   const { t } = p;
+  const { alarms } = useAlarms();
+  const [view, setView] = useState<DialView>(() => loadView(VIEW_KEY));
   const toggle = (id: string) =>
     p.onSelect(p.selected.includes(id) ? p.selected.filter((x) => x !== id) : [...p.selected, id]);
   const shown = p.params.filter((x) => p.selected.includes(x.id));
@@ -260,8 +266,31 @@ export function Live(p: Props) {
       <div className="live-main">
         <LiveBar {...p} canStart={shown.length > 0} />
 
+        <div className="tiles-head">
+          <ViewSwitch
+            t={t}
+            view={view}
+            onChange={(v) => {
+              setView(v);
+              saveView(VIEW_KEY, v);
+            }}
+          />
+          {view === "gauges" && !shown.some((x) => x.id === "rpm" || x.id === "speed") && (
+            <span className="fine">{t.gauges.choose}</span>
+          )}
+        </div>
+        {view === "gauges" && (
+          <div className="live-dials">
+            {shown.some((x) => x.id === "rpm") && (
+              <Gauge scale={TACH} id="rpm" value={p.latest.rpm} label="x1000r/min" title={paramName(t, "rpm")} alarm={!!alarmState(alarms.rpm, p.latest.rpm)} />
+            )}
+            {shown.some((x) => x.id === "speed") && (
+              <Gauge scale={SPEEDO} id="speed" value={p.latest.speed} label="km/h" title={paramName(t, "speed")} alarm={!!alarmState(alarms.speed, p.latest.speed)} />
+            )}
+          </div>
+        )}
         <div className="tiles">
-          {shown.map((x) => (
+          {shown.filter((x) => view !== "gauges" || (x.id !== "rpm" && x.id !== "speed")).map((x) => (
             <Tile key={x.id} t={t} p={x} value={p.latest[x.id]} />
           ))}
         </div>

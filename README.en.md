@@ -50,7 +50,8 @@ should work the same way, since the protocols are standard; if you try one, plea
   air flow, O2 sensors, timing, load, throttle. Charts of the last 15 minutes, two per chart, over a
   past recording for comparison.
 - **Your own alarms:** a limit for any value; the tile blinks and the program beeps.
-- **Driving mode:** four big numbers on a dark screen, marks with F1–F4.
+- **Driving mode:** four big numbers on a dark screen, or a tachometer and speedometer like the
+  cluster's; marks with F1–F4.
 - **Recordings:** each drive is saved by itself, with marks; search, trim, delete (to a `Deleted`
   folder, not for good). If the link drops, the program restores it by itself for up to a minute
   and the recording goes on.

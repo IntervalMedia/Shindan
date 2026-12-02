@@ -1,0 +1,19 @@
+2026-12-02 13:20:52  start: Shindan 0.3.0 (windows x86_64)
+2026-12-02 13:20:57  connect: COM4, protocol auto, wake-up break
+2026-12-02 13:21:02  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —, CALID 1CG071 RX1001, CVN 
+2026-12-02 13:21:06  codes: ECU 10: stored [], pending []
+2026-12-02 13:21:14  codes: ECU 10: stored [P0327], pending []
+2026-12-02 13:21:29  clear codes (mode 04): confirmed by the user
+2026-12-02 13:21:30  clear codes: ECU 10 cleared
+2026-12-02 13:21:45  codes: ECU 10: stored [], pending []
+2026-12-02 13:22:03  live data: 10 PIDs, recording 2026-12-02 13-22-03.shrec
+2026-12-02 13:23:31  live data stopped, recording saved: 2026-12-02 13-22-03.shrec
+2026-12-02 13:23:39  Consult II probe: start
+2026-12-02 13:24:18  Consult II probe: answered, 0 local ids, report 2026-12-02 13-24-18.txt; OBD back
+2026-12-02 13:26:51  codes: ECU 10: stored [], pending []
+2026-12-02 13:28:20  Consult II probe: start
+2026-12-02 13:28:58  Consult II probe: answered, 0 local ids, report 2026-12-02 13-28-58.txt; OBD back
+2026-12-02 13:30:23  live data: 18 PIDs, recording 2026-12-02 13-30-23.shrec
+2026-12-02 13:33:53  live data stopped, recording saved: 2026-12-02 13-30-23.shrec
+2026-12-02 13:33:59  Consult II probe: start
+2026-12-02 13:34:38  Consult II probe: answered, 0 local ids, report 2026-12-02 13-34-38.txt; OBD back

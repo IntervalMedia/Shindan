@@ -609,7 +609,8 @@ impl SimEcu {
         };
         match *payload {
             [0x1A, 0x81] => {
-                let mut m = vec![0x5A, 0x81];
+                // As the FX35 ECM: `5A` and the characters, no echo of `81`.
+                let mut m = vec![0x5A];
                 m.extend(c.ecu_id.bytes());
                 vec![m]
             }

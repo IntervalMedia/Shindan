@@ -85,13 +85,14 @@ pub struct Probe {
 }
 
 impl Probe {
-    /// ECU ID from `1A 81`: printable characters after `5A 81` [NISPROG].
+    /// ECU ID from `1A 81`: the printable characters after `5A`. The FX35 2003 ECM answers
+    /// `5A 31 43 47 30 37 31`, "1CG071" — the same as its OBD calibration ID [FX35].
     pub fn ecu_id(&self) -> Option<String> {
         self.entries
             .iter()
             .find_map(|e| match (&e.request[..], &e.reply) {
-                ([0x1A, 0x81], Reply::Positive(d)) if d.len() > 2 => {
-                    let s: String = d[2..]
+                ([0x1A, 0x81], Reply::Positive(d)) if d.len() > 1 => {
+                    let s: String = d[1..]
                         .iter()
                         .filter(|b| b.is_ascii_graphic())
                         .map(|&b| b as char)
