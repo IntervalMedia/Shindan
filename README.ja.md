@@ -55,6 +55,8 @@
 
 ![ライブデータ](docs/images/live-ja.png)
 
+![走行モード](docs/images/drive-ja.png)
+
 ## うまくいかないとき
 
 | 表示 | 対処 |

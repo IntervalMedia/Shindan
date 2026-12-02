@@ -59,6 +59,8 @@ should work the same way, since the protocols are standard; if you try one, plea
 
 ![Live data](docs/images/live-en.png)
 
+![Driving mode](docs/images/drive-en.png)
+
 ## If something does not work
 
 | What you see | What to do |
