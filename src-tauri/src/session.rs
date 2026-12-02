@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use kline::trace::TraceLink;
 use kline::{Link, Protocol, Timing, Wake};
-use obd::pids::{all_params, params_of, Readiness};
+use obd::pids::{all_params, live_schedule, params_of, Readiness};
 use obd::recording::{self, Header, Writer};
 use obd::{Client, Ecu, O2Layout};
 use serde::{Deserialize, Serialize};
@@ -541,7 +541,8 @@ struct Recorder {
 }
 
 struct Live {
-    pids: Vec<u8>,
+    /// Polling order: fast PIDs more often than slow ones (L-1).
+    schedule: Vec<u8>,
     next: usize,
     start: Instant,
     errors: u32,
@@ -667,7 +668,7 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                         .unwrap_or_default()
                 ));
                 live = Some(Live {
-                    pids,
+                    schedule: live_schedule(&pids),
                     next: 0,
                     start: Instant::now(),
                     errors: 0,
@@ -702,11 +703,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
         }
 
         if let Some(l) = live.as_mut() {
-            if l.pids.is_empty() {
+            if l.schedule.is_empty() {
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
-            let pid = l.pids[l.next % l.pids.len()];
+            let pid = l.schedule[l.next % l.schedule.len()];
             l.next = l.next.wrapping_add(1);
             match client.current(pid) {
                 Ok(answers) => {

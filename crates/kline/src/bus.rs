@@ -326,16 +326,20 @@ impl<L: Link> Bus<L> {
     /// Sends one request and returns every answer that arrives within P2 of the previous one
     /// (several ECUs may answer one functional request). `7F sid 78` extends the wait (K-8).
     pub fn request(&mut self, payload: &[u8]) -> Result<Vec<Message>> {
-        self.request_sized(payload, &|_| None)
+        self.request_sized(payload, &|_| None, None)
     }
 
     /// Like [`Bus::request`], with the length of an ISO 9141-2 answer known from its first data
     /// bytes: `size(data so far)` returns the number of data bytes once it can tell (K-7). Without
     /// it, an answer whose first bytes happen to add up to the next byte ends too early.
+    ///
+    /// `expect`: how many answer messages make the exchange complete (one per ECU for a
+    /// single-message service), so the wait for more answers can be skipped (K-12).
     pub fn request_sized(
         &mut self,
         payload: &[u8],
         size: &dyn Fn(&[u8]) -> Option<usize>,
+        expect: Option<usize>,
     ) -> Result<Vec<Message>> {
         let session = self.session.clone().ok_or(Error::NotConnected)?;
         let t = self.timing;
@@ -354,6 +358,9 @@ impl<L: Link> Bus<L> {
                 continue;
             }
             out.push(m);
+            if expect.is_some_and(|n| out.len() >= n) {
+                break;
+            }
             wait = t.p2_max;
         }
         Ok(out)

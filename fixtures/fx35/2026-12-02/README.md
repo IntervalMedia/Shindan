@@ -11,6 +11,7 @@ Engine running at idle, warming up (coolant 66–67 °C), parked.
 | `exchange-live.txt` | Connection and 18 PIDs of live data for about a minute |
 | `idle.shrec` | The live data recording of that session |
 | `program-log.txt` | Program log of all attempts that morning |
+| `idle-latency-1ms.shrec` | Later the same day, with the codes and framing fixes and the cable's latency timer at 1 ms: 18 PIDs, no errors, about 300 ms per request (100 ms of it was the wait for a second ECU, removed after) |
 
 What it showed (details in `docs/protocol.md`, section [FX35]):
 

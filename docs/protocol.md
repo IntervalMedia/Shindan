@@ -71,6 +71,7 @@ header format, including Nissan's one-byte header without addresses ([DAP4CS]).
 | K-9 | No message closes the session: it ends by itself after 5 s without requests (P3max). While connected and idle, the app sends `01 00` every 2 s. | P3max = 5 s [14230-4]; StopCommunication is not needed and stays off the allow-list. |
 | K-10 | When no wake-up works, the error lists what each attempt heard: nothing at all (cable or wiring), only the cable's echo (the ECU did not wake up), or which bytes came back (wrong protocol or timing). | Silence and a wrong answer need different fixes. |
 | K-11 | After a failed exchange, wait for 300 ms of quiet line before the one repeat (O-2). | The ECU may have paused inside an answer and still be finishing it. |
+| K-12 | Current data and freeze-frame requests take one message per ECU: once every ECU that answered `01 00` has answered, the exchange is complete and the 100 ms wait for more answers is skipped. Codes and vehicle information still wait. | On the FX35 that wait was 100 ms of the 300 ms per request [FX35]. A late answer from an unexpected ECU is harmless: K-5 throws it away before the next request. |
 
 ## 5. What may be sent (allow-list)
 
@@ -100,6 +101,7 @@ stage 3 and will be added only after its own specification here.
 | O-3 | Supported PIDs: `01 00`, then `01 20`, `01 40`… while the last bit of the previous bitmap is set. |
 | O-4 | O2 sensor names follow PID 13 (2 banks × 4 sensors) or PID 1D (4 banks × 2). |
 | O-5 | Mode 09 on the K-line: each answer is `49 info n` + 4 bytes; messages are joined by `n`, zero padding dropped. Mode 09 was optional before model year 2005 [J1979]: no answer is not an error. |
+| L-1 | Live data polls slow values (temperatures, long-term trims, fuel system status, counters, voltages, catalyst temperatures) once after every 4 fast ones; one pass still reads every chosen value. | At about 5 requests per second on ISO 9141-2, 18 values in a plain round would update each only every 4 s. |
 
 ## 6. Values (mode 01 / 02)
 

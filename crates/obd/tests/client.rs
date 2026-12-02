@@ -360,3 +360,17 @@ fn never_talks_over_an_ecu_that_is_still_answering() {
     // The next request starts cleanly.
     assert!(client.dtcs(false).expect("codes")[&Some(0x10)].is_empty());
 }
+
+#[test]
+fn single_answers_do_not_wait_for_more_ecus() {
+    // On the FX35 one request took about 300 ms; 100 ms of it was waiting for a second ECU that
+    // does not exist (K-12). The simulator reproduces those 300 ms without the early stop.
+    let mut client = fx35();
+    client.supported(0x01).expect("supported");
+    let start = client.link_mut().now();
+    for _ in 0..10 {
+        assert_eq!(client.current(0x0C).expect("rpm").len(), 1);
+    }
+    let per_request = (client.link_mut().now() - start) / 10;
+    assert!(per_request < Duration::from_millis(240), "{per_request:?}");
+}

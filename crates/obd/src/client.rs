@@ -29,6 +29,9 @@ pub struct FreezeFrame {
 
 pub struct Client<L: Link> {
     bus: Bus<L>,
+    /// How many ECUs answered `01 00`: a single-message request is complete once they all have
+    /// answered (K-12).
+    ecus: Option<usize>,
 }
 
 impl<L: Link> Client<L> {
@@ -36,7 +39,7 @@ impl<L: Link> Client<L> {
     pub fn connect(link: L, order: &[Protocol], wake: Wake, timing: Timing) -> Result<(Self, Session)> {
         let mut bus = Bus::with_timing(link, timing);
         let session = bus.connect(order, wake)?;
-        Ok((Client { bus }, session))
+        Ok((Client { bus, ecus: None }, session))
     }
 
     pub fn session(&self) -> Option<&Session> {
@@ -64,11 +67,17 @@ impl<L: Link> Client<L> {
             return Err(Error::Framing(format!("refused to send {payload:02X?}")));
         }
         let size = pids::answer_len;
-        let messages = match self.bus.request_sized(&payload, &size) {
+        // One message per ECU for current data and freeze frames; codes and vehicle information
+        // may take several, so those always wait for the line to go quiet.
+        let expect = match request {
+            Request::CurrentData { .. } | Request::FreezeFrame { .. } => self.ecus,
+            _ => None,
+        };
+        let messages = match self.bus.request_sized(&payload, &size, expect) {
             Ok(m) => m,
             Err(Error::Checksum { .. } | Error::Framing(_) | Error::Timeout(_) | Error::Echo { .. }) => {
                 self.bus.settle()?;
-                self.bus.request_sized(&payload, &size)?
+                self.bus.request_sized(&payload, &size, expect)?
             }
             Err(e) => return Err(e),
         };
@@ -105,6 +114,9 @@ impl<L: Link> Client<L> {
                 _ => Request::CurrentData { pid: base },
             };
             let answers = self.send(request)?;
+            if service == mode::CURRENT_DATA && base == 0 && !answers.is_empty() {
+                self.ecus = Some(answers.len());
+            }
             let mut more = false;
             for a in answers {
                 let set = out.entry(a.ecu).or_default();

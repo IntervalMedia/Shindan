@@ -216,6 +216,57 @@ pub fn answer_len(data: &[u8]) -> Option<usize> {
     }
 }
 
+/// Values that change slowly (temperatures, long-term trims, status, counters): polled less often
+/// than the rest during live data (L-1).
+pub fn is_slow(pid: u8) -> bool {
+    matches!(
+        pid,
+        0x01 | 0x03
+            | 0x05
+            | 0x07
+            | 0x09
+            | 0x0F
+            | 0x13
+            | 0x1C
+            | 0x1D
+            | 0x1F
+            | 0x21
+            | 0x2F
+            | 0x30
+            | 0x31
+            | 0x33
+            | 0x3C..=0x3F | 0x42 | 0x46
+    )
+}
+
+/// Fast PIDs taken between two slow ones during live data (L-1).
+pub const FAST_PER_SLOW: usize = 4;
+
+/// Order in which live data polls `pids`: the fast ones in turn, with one slow PID after every
+/// [`FAST_PER_SLOW`] fast ones, so a lambda sensor is not read as rarely as the coolant
+/// temperature. One pass of the returned list reads every PID at least once (L-1).
+pub fn live_schedule(pids: &[u8]) -> Vec<u8> {
+    let (slow, fast): (Vec<u8>, Vec<u8>) = pids.iter().partition(|&&p| is_slow(p));
+    if slow.is_empty() || fast.is_empty() {
+        return pids.to_vec();
+    }
+    let mut out = Vec::new();
+    let mut f = 0;
+    for &s in &slow {
+        for _ in 0..FAST_PER_SLOW {
+            out.push(fast[f % fast.len()]);
+            f += 1;
+        }
+        out.push(s);
+    }
+    // Finish the round of fast PIDs so every one appears.
+    while f % fast.len() != 0 || f < fast.len() {
+        out.push(fast[f % fast.len()]);
+        f += 1;
+    }
+    out
+}
+
 /// Decodes a "supported PIDs" answer (`00`, `20`, `40`, …): bit 7 of the first byte is PID base+1.
 pub fn supported_from_bitmap(base: u8, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -345,6 +396,21 @@ mod tests {
             .map(|p| (p.pid, p.id))
             .collect();
         assert!(four.contains(&(0x16, "o2_b2s1")));
+    }
+
+    #[test]
+    fn live_schedule_reads_fast_values_more_often() {
+        // rpm, MAF, O2 B1S1 fast; coolant and LTFT slow.
+        let s = live_schedule(&[0x05, 0x0C, 0x10, 0x14, 0x07]);
+        let count = |p: u8| s.iter().filter(|&&x| x == p).count();
+        assert_eq!(count(0x05), 1);
+        assert_eq!(count(0x07), 1);
+        assert!(count(0x0C) >= 2 && count(0x14) >= 2);
+        // Never two slow PIDs in a row.
+        assert!(s.windows(2).all(|w| !(is_slow(w[0]) && is_slow(w[1]))));
+        // Only fast or only slow: as given.
+        assert_eq!(live_schedule(&[0x0C, 0x10]), vec![0x0C, 0x10]);
+        assert_eq!(live_schedule(&[0x05]), vec![0x05]);
     }
 
     #[test]
