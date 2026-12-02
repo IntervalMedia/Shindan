@@ -504,6 +504,7 @@ fn ecu_id_as_the_fx35_ecm_sends_it() {
             request: vec![0x1A, 0x81],
             reply: Reply::Positive(vec![0x5A, 0x31, 0x43, 0x47, 0x30, 0x37, 0x31]),
         }],
+        end: consult::End::Complete,
     };
     assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
 }
@@ -566,4 +567,81 @@ fn define_probe_defines_then_reads_identifier_81() {
     }
     let reads = sent.iter().filter(|p| p[..] == [0x21, 0x81, 0x04, 0x01]).count();
     assert_eq!(reads, 6, "two CIDs, three reads each");
+}
+
+#[test]
+fn probe_stops_when_the_ecu_restarts_and_keeps_what_it_heard() {
+    let mut cfg = SimConfig::demo();
+    cfg.consult.as_mut().expect("consult").restarts_at = Some(0x1200);
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let probe = consult::probe_with(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Define,
+        0x1100,
+        &mut |_, _| {},
+        &|| false,
+    )
+    .expect("probe");
+    assert_eq!(
+        probe.end,
+        consult::End::EcuSilent(vec![0xAC, 0x81, 0x02, 0x12, 0x01])
+    );
+    assert_eq!(probe.last_cid(), Some(0x1201));
+    assert_eq!(probe.cids(), vec![0x1101], "what came before the restart stays");
+    let text = probe.to_text();
+    assert!(
+        text.contains("end: the ECU stopped answering after AC 81 02 12 01"),
+        "{text}"
+    );
+    assert!(client.link_mut().received[before..]
+        .iter()
+        .all(|p| consult::is_allowed(p)));
+    // The ECU heard nothing after the restart, and the probe sent nothing after the second silence.
+    let last = probe.entries.last().map(|e| e.request.clone());
+    assert_eq!(last, Some(vec![0xAC, 0x81, 0x02, 0x12, 0x01]));
+}
+
+#[test]
+fn probe_stops_from_the_program_and_ends_the_session() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let asked = std::cell::Cell::new(0);
+    let probe = consult::probe_with(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Cids,
+        0x1000,
+        &mut |_, _| {},
+        &|| {
+            asked.set(asked.get() + 1);
+            asked.get() > 5
+        },
+    )
+    .expect("probe");
+    assert_eq!(probe.end, consult::End::Stopped);
+    assert_eq!(probe.last_cid(), Some(0x1003));
+    assert_eq!(probe.entries.last().map(|e| e.request.clone()), Some(vec![0x82]));
+    assert!(probe.to_text().contains("end: stopped from the program"));
+}
+
+#[test]
+fn cid_probe_starts_where_asked() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let probe = consult::probe_with(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Cids,
+        0x1300,
+        &mut |_, _| {},
+        &|| false,
+    )
+    .expect("probe");
+    assert_eq!(probe.entries[1].request, vec![0x22, 0x13, 0x00]);
+    assert_eq!(probe.cids(), vec![0x130D]);
+    assert_eq!(probe.end, consult::End::Complete);
+    assert!(probe.to_text().contains("end: complete"));
 }

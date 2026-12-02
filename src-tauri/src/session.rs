@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::BufWriter;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -65,6 +66,8 @@ pub struct AppState {
     worker: Mutex<Option<Worker>>,
     /// The recording being written now, so it cannot be deleted or trimmed meanwhile.
     recording: Arc<Mutex<Option<String>>>,
+    /// Set by the stop button of the Consult II probe; the worker is busy with the probe meanwhile.
+    probe_stop: Arc<AtomicBool>,
 }
 
 /// The file being recorded right now, if any.
@@ -87,7 +90,7 @@ enum Cmd {
     StopLive(Sender<Option<String>>),
     Mark(String, Sender<CmdResult<u64>>),
     ClearCodes(Sender<CmdResult<ClearInfo>>),
-    Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
+    Probe(consult::Kind, u16, Sender<CmdResult<ProbeInfo>>),
     Close(Sender<Option<String>>),
 }
 
@@ -380,6 +383,7 @@ pub async fn connect(
         wake,
         key_bytes: session.key_bytes,
         recording: state.recording.clone(),
+        probe_stop: state.probe_stop.clone(),
     };
     let join = std::thread::Builder::new()
         .name("k-line".into())
@@ -597,8 +601,12 @@ pub struct ProbeInfo {
     ecu_id: Option<String>,
     /// Local identifiers that answered.
     local_ids: usize,
-    /// Common identifiers that answered (C-7).
+    /// Common identifiers that answered (C-7, C-8).
     cids: usize,
+    /// `complete`, `stopped`, `ecu-silent` or `port`.
+    end: &'static str,
+    /// The last common identifier asked, hex, to go on from the next one.
+    last_cid: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -608,15 +616,35 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6), "cids" (C-7) or "define" (C-8).
+/// `kind`: "short" (C-1…C-6), "cids" (C-7) or "define" (C-8); `from`: the first common
+/// identifier, hex (C-7, C-8).
 #[tauri::command]
-pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
+pub async fn consult_probe(
+    state: State<'_, AppState>,
+    kind: String,
+    from: Option<String>,
+) -> CmdResult<ProbeInfo> {
     let kind = match kind.as_str() {
         "cids" => consult::Kind::Cids,
         "define" => consult::Kind::Define,
         _ => consult::Kind::Short,
     };
-    ask(state, move |reply| Cmd::Probe(kind, reply)).await?
+    let start = *consult::CIDS.start();
+    let from = match from.as_deref().map(str::trim) {
+        None | Some("") => start,
+        Some(s) => match u16::from_str_radix(s, 16) {
+            Ok(x) if consult::CIDS.contains(&x) => x,
+            _ => return Err(ui_error("cid-range", format!("not a number 1000-15FF: {s}"))),
+        },
+    };
+    state.probe_stop.store(false, Ordering::SeqCst);
+    ask(state, move |reply| Cmd::Probe(kind, from, reply)).await?
+}
+
+/// The stop button of the probe: it ends after the request in flight and keeps the report.
+#[tauri::command]
+pub fn consult_stop(state: State<'_, AppState>) {
+    state.probe_stop.store(true, Ordering::SeqCst);
 }
 
 /// OBD values right before the probe, to match Consult II bytes against later.
@@ -624,7 +652,30 @@ const SNAPSHOT_PIDS: [u8; 14] = [
     0x0C, 0x0D, 0x05, 0x0F, 0x10, 0x11, 0x04, 0x0E, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15,
 ];
 
-fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
+fn run_probe<L: Link>(
+    client: &mut Client<L>,
+    ctx: &Context,
+    kind: consult::Kind,
+    from: u16,
+) -> CmdResult<ProbeInfo> {
+    // C-8 only with the engine stopped: an unknown identifier might restart the ECU, and a restart
+    // at idle stalls the engine (2026-12-02, docs/DIARY.md).
+    if kind == consult::Kind::Define {
+        let rpm = client.current(0x0C).ok().and_then(|answers| {
+            answers
+                .iter()
+                .find(|a| a.ecu == ctx.info.ecu)
+                .and_then(|a| match a.data[..] {
+                    [hi, lo, ..] => Some((u32::from(hi) << 8 | u32::from(lo)) / 4),
+                    _ => None,
+                })
+        });
+        match rpm {
+            Some(0) => {}
+            Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
+            None => return Err(ui_error("engine-running", "no rpm from OBD")),
+        }
+    }
     let what = match kind {
         consult::Kind::Short => "probe",
         consult::Kind::Cids => "CID probe",
@@ -657,11 +708,24 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
             text.push_str(&format!("  01 {pid:02X}: {hex}  ({values})\r\n"));
         }
     }
-    applog::write(&format!("Consult II {what}: start"));
+    let range = if kind == consult::Kind::Short {
+        String::new()
+    } else {
+        format!(" from {from:04X}")
+    };
+    applog::write(&format!("Consult II {what}{range}: start"));
     let app = ctx.app.clone();
-    let probe = consult::probe_kind(client.bus_mut(), ctx.wake, kind, &mut |done, total| {
-        let _ = app.emit("probe-progress", ProbeProgress { done, total });
-    });
+    let stop = ctx.probe_stop.clone();
+    let probe = consult::probe_with(
+        client.bus_mut(),
+        ctx.wake,
+        kind,
+        from,
+        &mut |done, total| {
+            let _ = app.emit("probe-progress", ProbeProgress { done, total });
+        },
+        &|| stop.load(Ordering::SeqCst),
+    );
     // OBD comes back the way it was opened, whatever the probe did.
     let mut back = false;
     for _ in 0..3 {
@@ -674,7 +738,13 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    let probe = probe?;
+    let probe = match probe {
+        Ok(p) => p,
+        Err(e) => {
+            applog::write(&format!("Consult II {what}: {e}"));
+            return Err(e.into());
+        }
+    };
     text.push_str("\r\nConsult II:\r\n");
     text.push_str(&probe.to_text().replace('\n', "\r\n"));
     let name = format!(
@@ -688,8 +758,20 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
     std::fs::write(&path, text).map_err(|e| ui_error("files", e.to_string()))?;
+    let (end, why) = match &probe.end {
+        consult::End::Complete => ("complete", String::new()),
+        consult::End::Stopped => ("stopped", " (stopped)".into()),
+        consult::End::EcuSilent(r) => (
+            "ecu-silent",
+            format!(
+                " (the ECU stopped answering after {})",
+                r.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")
+            ),
+        ),
+        consult::End::PortError(e) => ("port", format!(" (port error: {e})")),
+    };
     applog::write(&format!(
-        "Consult II {what}: {}, {} local ids, {} CIDs, report {name}; OBD {}",
+        "Consult II {what}: {}{why}, {} local ids, {} CIDs, report {name}; OBD {}",
         if probe.tester.is_some() {
             "answered"
         } else {
@@ -708,6 +790,8 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         ecu_id: probe.ecu_id(),
         local_ids: probe.local_ids().len(),
         cids: probe.cids().len(),
+        end,
+        last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
     })
 }
 
@@ -741,6 +825,7 @@ struct Context {
     wake: Wake,
     key_bytes: [u8; 2],
     recording: Arc<Mutex<Option<String>>>,
+    probe_stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -824,7 +909,7 @@ fn restore<L: Link>(
                 Cmd::ClearCodes(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
-                Cmd::Probe(_, reply) => {
+                Cmd::Probe(_, _, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
             }
@@ -1022,11 +1107,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
             }
-            Some(Cmd::Probe(kind, reply)) => {
+            Some(Cmd::Probe(kind, from, reply)) => {
                 let r = if live.is_some() {
                     Err(ui_error("busy", "live data is running"))
                 } else {
-                    run_probe(&mut client, &ctx, kind)
+                    run_probe(&mut client, &ctx, kind, from)
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;

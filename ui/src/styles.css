@@ -1609,3 +1609,19 @@ button.primary.danger {
   border-color: #ff4d5e;
   animation: drive-alarm 1s steps(2, start) infinite;
 }
+.consult-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.consult-from input {
+  width: 5.5ch;
+  font-family: var(--font-num);
+  text-transform: uppercase;
+}
+.consult-from input[aria-invalid="true"] {
+  outline: 1px solid var(--accent);
+}
+.consult-result p.warn {
+  color: var(--accent);
+}

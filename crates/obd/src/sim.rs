@@ -57,6 +57,8 @@ pub struct ConsultSim {
     pub local_ids: BTreeSet<u8>,
     /// Common identifiers that answer `22 hh ll` (made up).
     pub cids: BTreeSet<u16>,
+    /// The ECU restarts when asked for this common identifier: no answer, the session is gone.
+    pub restarts_at: Option<u16>,
 }
 
 impl SimConfig {
@@ -91,6 +93,7 @@ impl SimConfig {
                 ecu_id: "SIM01".into(),
                 local_ids: [0x01, 0x02, 0x10].into_iter().collect(),
                 cids: [0x1101, 0x130D].into_iter().collect(),
+                restarts_at: None,
             }),
             refuse_clear: false,
         }
@@ -442,6 +445,15 @@ impl SimEcu {
             return;
         }
         self.last_request = self.now;
+        let restart = self.cfg.consult.as_ref().and_then(|c| c.restarts_at);
+        if self.consult_peer.is_some()
+            && matches!(*payload, [0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo]
+                if Some(u16::from(hi) << 8 | u16::from(lo)) == restart)
+        {
+            self.state = State::Idle;
+            self.consult_peer = None;
+            return;
+        }
         let answers = if self.consult_peer.is_some() {
             self.consult_answer(payload)
         } else {

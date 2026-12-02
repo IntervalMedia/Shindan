@@ -194,7 +194,7 @@ What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules abo
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-6) the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02 and is on the allow-list
+Stage 3. The probe below (C-1…C-6), the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02 and are on the allow-list
 (`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
 checks every byte it sends.
 
@@ -294,3 +294,15 @@ memory by address, which needs a ROM map we do not have.
 Only identifier `81`, only field type `02`, one CID per definition, nothing else in the `AC`
 message. A refused definition is skipped. The answered CIDs are read twice more (define again,
 read), as in C-7. About 1536 definitions, six to eight minutes; the session ends with `82`.
+
+Since 0.7.1, after the first run on the FX35 (the engine stalled at idle halfway through,
+`docs/DIARY.md`; the cause is not known):
+
+- C-8 starts only when OBD shows 0 rpm: ignition on, engine off. If an unknown CID makes the ECU
+  restart, a running engine stalls; a stopped one loses nothing.
+- Every number probe (C-7, C-8) stops by itself after two requests in a row without an answer
+  (each already repeated once): the ECU may have restarted. The report names the last request.
+- It can be stopped from the program and started from any CID `1000`…`15FF`. The report is
+  written whatever the end: complete, stopped, ECU silent, port error.
+
+No new bytes: the allow-list is the same.

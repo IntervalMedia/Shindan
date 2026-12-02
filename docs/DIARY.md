@@ -98,3 +98,18 @@ Two CID probes, idle (710 rpm, coolant 67 °C) and about 1600 rpm (70 °C). Both
 `22 1000`…`22 15FF` refused with `7F 22 12` (invalid format), `1A 81` and `82` as before. The ECM
 does not read CIDs directly with service `22`. Next: the `AC` route (C-8), after its own
 specification and approval.
+
+## 2026-12-02, late evening — C-8 (0.7.0)
+
+First `AC` probe, idle, coolant 75 °C. A minute before, over OBD, everything looked normal: about
+650 rpm, closed loop, short trims near zero, long trims −5…−8 % on both banks, front O2 sensors
+switching.
+
+About halfway (730 of 1536, so near CID `12D0`…`12E0`) the engine stalled. The probe broke off with
+an error that was not logged, and no report was written; the owner does not remember how it was
+interrupted.
+
+Whether the probe caused it is not known. By design `AC` and `21` only read; the one way they could
+stall an engine is an ECU firmware fault on some unknown CID that makes it restart. A coincidence is
+just as possible. 0.7.1 runs C-8 only with the engine off, stops by itself if the ECU goes quiet,
+and keeps the report whatever happens (`docs/protocol.md` §11.5). Next: the same probe, engine off.

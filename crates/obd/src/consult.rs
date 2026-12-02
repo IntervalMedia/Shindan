@@ -104,9 +104,31 @@ pub struct Probe {
     /// What the wake-ups heard when nothing answered.
     pub no_answer: Vec<String>,
     pub entries: Vec<Entry>,
+    pub end: End,
+}
+
+/// How a probe ended. Whatever the end, what was heard so far stays in the report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum End {
+    #[default]
+    Complete,
+    /// Stopped from the program.
+    Stopped,
+    /// Two requests in a row without an answer: the ECU may have restarted. The last request.
+    EcuSilent(Vec<u8>),
+    /// The port failed (cable unplugged, adapter lost power).
+    PortError(String),
 }
 
 impl Probe {
+    /// The last common identifier requested (C-7, C-8), to go on from the next one.
+    pub fn last_cid(&self) -> Option<u16> {
+        self.entries.iter().rev().find_map(|e| match e.request[..] {
+            [0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo] => Some(u16::from(hi) << 8 | u16::from(lo)),
+            _ => None,
+        })
+    }
+
     /// ECU ID from `1A 81`: the printable characters after `5A`. The FX35 2003 ECM answers
     /// `5A 31 43 47 30 37 31`, "1CG071" — the same as its OBD calibration ID [FX35].
     pub fn ecu_id(&self) -> Option<String> {
@@ -210,6 +232,16 @@ impl Probe {
             }
             i = j;
         }
+        let _ = match &self.end {
+            End::Complete => writeln!(s, "end: complete"),
+            End::Stopped => writeln!(s, "end: stopped from the program"),
+            End::EcuSilent(r) => writeln!(
+                s,
+                "end: the ECU stopped answering after {} (two requests in a row); it may have restarted",
+                hex(r)
+            ),
+            End::PortError(e) => writeln!(s, "end: port error: {e}"),
+        };
         s
     }
 }
@@ -246,6 +278,22 @@ pub fn probe_kind<L: Link>(
     kind: Kind,
     progress: &mut dyn FnMut(usize, usize),
 ) -> kline::Result<Probe> {
+    probe_with(bus, wake, kind, *CIDS.start(), progress, &|| false)
+}
+
+/// [`probe_kind`] starting the common identifiers at `from` (C-7, C-8), and asking `stop()` before
+/// each request. It also stops by itself when the ECU stops answering ([`End::EcuSilent`]), and
+/// keeps what it heard when the port fails ([`End::PortError`]); only a port failure before the
+/// session is an error.
+pub fn probe_with<L: Link>(
+    bus: &mut Bus<L>,
+    wake: Wake,
+    kind: Kind,
+    from: u16,
+    progress: &mut dyn FnMut(usize, usize),
+    stop: &dyn Fn() -> bool,
+) -> kline::Result<Probe> {
+    let cids = from.clamp(*CIDS.start(), *CIDS.end())..=*CIDS.end();
     let mut out = Probe::default();
     // An open OBD session first has to end: the ECU closes it after P3max of silence (5 s).
     if bus.session().is_some() {
@@ -278,31 +326,75 @@ pub fn probe_kind<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalData));
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
-        Kind::Cids => list.extend(CIDS.map(ConsultRequest::CommonData)),
-        Kind::Define => list.extend(CIDS.map(ConsultRequest::Define)),
+        Kind::Cids => list.extend(cids.map(ConsultRequest::CommonData)),
+        Kind::Define => list.extend(cids.map(ConsultRequest::Define)),
     }
-    let total = list.len() + 1;
+    let mut total = list.len() + 1;
     let mut done = 0;
+    let mut silent = 0;
     let mut answered = Vec::new();
-    for r in list {
-        let positive = read(bus, &mut out, r)?;
-        if positive && matches!(r, ConsultRequest::CommonData(_) | ConsultRequest::Define(_)) {
-            answered.push(r);
+    'run: {
+        for r in list {
+            if stop() {
+                out.end = End::Stopped;
+                break 'run;
+            }
+            let Some(positive) = guarded(bus, &mut out, r, &mut silent) else {
+                break 'run;
+            };
+            if positive && matches!(r, ConsultRequest::CommonData(_) | ConsultRequest::Define(_)) {
+                answered.push(r);
+            }
+            done += 1;
+            progress(done, total);
         }
-        done += 1;
-        progress(done, total);
+        // Answered CIDs twice more: whether they move shows in the same report.
+        total += answered.len() * 2;
+        for r in answered.iter().chain(answered.iter()) {
+            if stop() {
+                out.end = End::Stopped;
+                break 'run;
+            }
+            if guarded(bus, &mut out, *r, &mut silent).is_none() {
+                break 'run;
+            }
+            done += 1;
+            progress(done, total);
+        }
     }
-    // Answered CIDs twice more: whether they move shows in the same report.
-    let total = total + answered.len() * 2;
-    for r in answered.iter().chain(answered.iter()) {
-        read(bus, &mut out, *r)?;
-        done += 1;
-        progress(done, total);
+    if matches!(out.end, End::Complete | End::Stopped) {
+        if let Err(e) = send(bus, &mut out, ConsultRequest::Stop) {
+            out.end = End::PortError(e.to_string());
+        }
     }
-    send(bus, &mut out, ConsultRequest::Stop)?;
-    progress(total, total);
+    if out.end == End::Complete {
+        progress(total, total);
+    }
     bus.close();
     Ok(out)
+}
+
+/// [`read`] that notes how the probe has to end: `None` once the port failed or the ECU gave
+/// nothing to two requests in a row.
+fn guarded<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest, silent: &mut u32) -> Option<bool> {
+    let positive = match read(bus, out, r) {
+        Ok(p) => p,
+        Err(e) => {
+            out.end = End::PortError(e.to_string());
+            return None;
+        }
+    };
+    let last = out.entries.last()?;
+    if matches!(last.reply, Reply::Silent | Reply::Failed(_)) {
+        *silent += 1;
+    } else {
+        *silent = 0;
+    }
+    if *silent >= 2 {
+        out.end = End::EcuSilent(last.request.clone());
+        return None;
+    }
+    Some(positive)
 }
 
 /// One value: the request itself, or for C-8 the definition and, if the ECU took it, the read of

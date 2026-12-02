@@ -28,6 +28,7 @@ fn main() {
             files::load_recording,
             session::clear_codes,
             session::consult_probe,
+            session::consult_stop,
             files::delete_recording,
             files::trim_recording,
             files::open_folder,

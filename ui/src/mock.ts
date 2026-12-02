@@ -119,6 +119,7 @@ const listeners = {
 };
 
 let timer: number | null = null;
+let mockProbeStop = false;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function recording(): LoadedRecording {
@@ -185,13 +186,20 @@ export const mockBackend: Backend = {
     return { ecus: [{ address: 0x10, refused: null }], codes: cleared };
   },
   consultProbe: async (kind) => {
-    for (let done = 0; done <= 290; done += 10) {
+    mockProbeStop = false;
+    let done = 0;
+    for (; done <= 290 && !mockProbeStop; done += 10) {
       listeners.probe.forEach((f) => f({ done, total: 290 }));
       await wait(60);
     }
+    const end = mockProbeStop ? ("stopped" as const) : ("complete" as const);
+    const lastCid = kind === "short" ? null : (0x1000 + done * 5).toString(16).toUpperCase();
     return kind !== "short"
-      ? { file: "2026-12-01 12-10-00 CID.txt", answered: true, ecuId: "SIM01", localIds: 0, cids: 2 }
-      : { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3, cids: 0 };
+      ? { file: "2026-12-01 12-10-00 CID.txt", answered: true, ecuId: "SIM01", localIds: 0, cids: 2, end, lastCid }
+      : { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3, cids: 0, end, lastCid };
+  },
+  consultStop: async () => {
+    mockProbeStop = true;
   },
   onProbeProgress: (f) => {
     listeners.probe.add(f);
