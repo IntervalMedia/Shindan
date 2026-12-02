@@ -50,6 +50,29 @@ impl<L: Link> Client<L> {
         &self.bus
     }
 
+    /// Wakes the ECU again after the link was lost, with the protocol and wake-up that worked.
+    /// Accepted only if the key bytes are the same as before and `ecu` answers `01 00`: a
+    /// different ECU on the line is not the one being recorded (K-13).
+    pub fn reconnect(
+        &mut self,
+        protocol: Protocol,
+        wake: Wake,
+        key_bytes: [u8; 2],
+        ecu: Ecu,
+    ) -> Result<Session> {
+        let session = self.bus.connect(&[protocol], wake)?;
+        if session.key_bytes != key_bytes {
+            self.bus.close();
+            return Err(Error::KeyBytes(session.key_bytes[0], session.key_bytes[1]));
+        }
+        let answers = self.send(Request::CurrentData { pid: 0x00 })?;
+        if !answers.iter().any(|a| a.ecu == ecu) {
+            self.bus.close();
+            return Err(Error::Silent("a different ECU answered"));
+        }
+        Ok(session)
+    }
+
     pub fn link_mut(&mut self) -> &mut L {
         self.bus.link_mut()
     }

@@ -118,6 +118,11 @@ export interface Series {
   v: number[];
 }
 
+export interface LinkEvent {
+  state: "lost" | "restored" | "gaveUp";
+  seconds: number;
+}
+
 export interface LoadedRecording {
   header: {
     startedAt: string;
@@ -130,6 +135,8 @@ export interface LoadedRecording {
   };
   series: Series[];
   marks: [number, string][];
+  /// `link-lost`, `link-restored`.
+  events: [number, string][];
   codes: [number, string[], string[]][];
   durationMs: number;
   cutOff: boolean;
@@ -146,6 +153,10 @@ export interface Backend {
   addMark(text: string): Promise<number>;
   listRecordings(): Promise<RecordingInfo[]>;
   loadRecording(file: string): Promise<LoadedRecording>;
+  /// Moves a recording to Recordings\Deleted.
+  deleteRecording(file: string): Promise<void>;
+  /// Keeps `fromMs..toMs`; the full original goes to Recordings\Deleted.
+  trimRecording(file: string, fromMs: number, toMs: number): Promise<void>;
   openFolder(which: "recordings" | "logs" | "bundles"): Promise<void>;
   /// Packs all the app's files into one zip for the developer; returns its name.
   exportBundle(): Promise<string>;
@@ -155,6 +166,7 @@ export interface Backend {
   onSample(f: (s: Sample) => void): () => void;
   onLiveEnded(f: (e: { error: UiError | null; file: string | null }) => void): () => void;
   onConnectionLost(f: () => void): () => void;
+  onLink(f: (e: LinkEvent) => void): () => void;
 }
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -179,6 +191,8 @@ const tauriBackend: Backend = {
   addMark: (text) => invoke("add_mark", { text }),
   listRecordings: () => invoke("list_recordings"),
   loadRecording: (file) => invoke("load_recording", { file }),
+  deleteRecording: (file) => invoke("delete_recording", { file }),
+  trimRecording: (file, fromMs, toMs) => invoke("trim_recording", { file, fromMs, toMs }),
   openFolder: (which) => invoke("open_folder", { which }),
   exportBundle: () => invoke("export_bundle"),
   appLog: (line) => invoke("app_log", { line }),
@@ -186,6 +200,7 @@ const tauriBackend: Backend = {
   onSample: (f) => sub("sample", f),
   onLiveEnded: (f) => sub("live-ended", f),
   onConnectionLost: (f) => sub("connection-lost", () => f()),
+  onLink: (f) => sub("link", f),
 };
 
 export const backend: Backend = inTauri ? tauriBackend : mockBackend;

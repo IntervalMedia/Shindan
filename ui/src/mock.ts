@@ -143,6 +143,10 @@ function recording(): LoadedRecording {
     },
     series,
     marks: [[45_000, "2500 rpm"]],
+    events: [
+      [70_000, "link-lost"],
+      [74_000, "link-restored"],
+    ],
     codes: [[90_000, ["P0455", "P0174"], ["P0456"]]],
     durationMs: 120_000,
     cutOff: false,
@@ -201,6 +205,8 @@ export const mockBackend: Backend = {
     },
   ],
   loadRecording: async () => recording(),
+  deleteRecording: async () => {},
+  trimRecording: async () => {},
   openFolder: async () => {},
   exportBundle: async () => "Shindan 0.1.0 2026-12-01 12-00.zip",
   appLog: async () => {},
@@ -214,4 +220,5 @@ export const mockBackend: Backend = {
   },
   onLiveEnded: () => () => {},
   onConnectionLost: () => () => {},
+  onLink: () => () => {},
 };

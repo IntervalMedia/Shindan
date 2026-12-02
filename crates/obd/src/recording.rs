@@ -46,6 +46,11 @@ pub enum Line {
         stored: Vec<String>,
         pending: Vec<String>,
     },
+    /// Something the program noticed: `link-lost`, `link-restored`. Shown translated.
+    Event {
+        t: u64,
+        kind: String,
+    },
     Mark {
         t: u64,
         text: String,
@@ -109,6 +114,10 @@ impl<W: Write> Writer<W> {
         line(&mut self.out, &Line::Codes { t, stored, pending })
     }
 
+    pub fn event(&mut self, t: u64, kind: &str) -> io::Result<()> {
+        line(&mut self.out, &Line::Event { t, kind: kind.into() })
+    }
+
     pub fn mark(&mut self, t: u64, text: &str) -> io::Result<()> {
         line(&mut self.out, &Line::Mark { t, text: text.into() })
     }
@@ -141,6 +150,7 @@ pub struct Loaded {
     pub header: Header,
     pub series: Vec<Series>,
     pub marks: Vec<(u64, String)>,
+    pub events: Vec<(u64, String)>,
     pub codes: Vec<(u64, Vec<String>, Vec<String>)>,
     pub duration_ms: u64,
     /// No end line: the program stopped before finishing the file.
@@ -162,6 +172,7 @@ pub fn load(text: &str) -> Result<Loaded, String> {
         header: header.clone(),
         series: Vec::new(),
         marks: Vec::new(),
+        events: Vec::new(),
         codes: Vec::new(),
         duration_ms: 0,
         cut_off: true,
@@ -198,6 +209,10 @@ pub fn load(text: &str) -> Result<Loaded, String> {
                 out.codes.push((t, stored, pending));
                 out.duration_ms = out.duration_ms.max(t);
             }
+            Ok(Line::Event { t, kind }) => {
+                out.events.push((t, kind));
+                out.duration_ms = out.duration_ms.max(t);
+            }
             Ok(Line::Mark { t, text }) => {
                 out.marks.push((t, text));
                 out.duration_ms = out.duration_ms.max(t);
@@ -211,6 +226,44 @@ pub fn load(text: &str) -> Result<Loaded, String> {
     }
     out.series = order.into_iter().filter_map(|id| series.remove(&id)).collect();
     Ok(out)
+}
+
+/// Keeps `from_ms..=to_ms` of a recording, with times counted from the new start. The header is
+/// kept, with `started_at` replaced by the caller (the new start time).
+pub fn trim(text: &str, from_ms: u64, to_ms: u64, started_at: &str) -> Result<String, String> {
+    if to_ms <= from_ms {
+        return Err("empty part".into());
+    }
+    let mut lines = text.lines();
+    let mut header = match lines.next().map(serde_json::from_str::<Line>) {
+        Some(Ok(Line::Header(h))) if h.format == FORMAT => h,
+        _ => return Err("not a Shindan recording".into()),
+    };
+    header.started_at = started_at.into();
+    let shift = |t: u64| t - from_ms;
+    let inside = |t: u64| (from_ms..=to_ms).contains(&t);
+    let mut out = Vec::new();
+    line(&mut out, &Line::Header(header)).map_err(|e| e.to_string())?;
+    for l in lines {
+        let kept = match serde_json::from_str::<Line>(l) {
+            Ok(Line::Pid { t, pid, data }) if inside(t) => Line::Pid {
+                t: shift(t),
+                pid,
+                data,
+            },
+            Ok(Line::Codes { t, stored, pending }) if inside(t) => Line::Codes {
+                t: shift(t),
+                stored,
+                pending,
+            },
+            Ok(Line::Event { t, kind }) if inside(t) => Line::Event { t: shift(t), kind },
+            Ok(Line::Mark { t, text }) if inside(t) => Line::Mark { t: shift(t), text },
+            _ => continue,
+        };
+        line(&mut out, &kept).map_err(|e| e.to_string())?;
+    }
+    line(&mut out, &Line::End { t: to_ms - from_ms }).map_err(|e| e.to_string())?;
+    String::from_utf8(out).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -267,6 +320,31 @@ mod tests {
         assert!(r.cut_off);
         assert_eq!(r.skipped_lines, 1);
         assert_eq!(r.series[0].t, vec![100]);
+    }
+
+    #[test]
+    fn trim_keeps_the_part_and_moves_the_clock() {
+        let mut buf = Vec::new();
+        {
+            let mut w = Writer::new(&mut buf, header()).expect("header");
+            w.pid(100, 0x0C, &[0x0B, 0xB8]).expect("pid");
+            w.pid(1_100, 0x0C, &[0x0C, 0x80]).expect("pid");
+            w.event(1_500, "link-lost").expect("event");
+            w.mark(2_000, "2500 rpm").expect("mark");
+            w.pid(3_100, 0x0C, &[0x0D, 0x00]).expect("pid");
+            w.end(4_000).expect("end");
+        }
+        let text = String::from_utf8(buf).expect("utf8");
+        let cut = trim(&text, 1_000, 2_500, "2026-12-01T12:00:01+07:00").expect("trim");
+        let r = load(&cut).expect("load");
+        assert_eq!(r.header.started_at, "2026-12-01T12:00:01+07:00");
+        assert_eq!(r.series[0].t, vec![100]);
+        assert_eq!(r.series[0].v, vec![800.0]);
+        assert_eq!(r.events, vec![(500, "link-lost".to_string())]);
+        assert_eq!(r.marks, vec![(1_000, "2500 rpm".to_string())]);
+        assert_eq!(r.duration_ms, 1_500);
+        assert!(!r.cut_off);
+        assert!(trim(&text, 2_000, 2_000, "x").is_err());
     }
 
     #[test]

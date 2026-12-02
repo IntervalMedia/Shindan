@@ -23,6 +23,9 @@ export function Recordings({ t, lang }: Props) {
   const [error, setError] = useState<UiError | null>(null);
   const [bundle, setBundle] = useState<string | null>(null);
   const [packing, setPacking] = useState(false);
+  const [query, setQuery] = useState("");
+  const [confirm, setConfirm] = useState<"delete" | "trim" | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   const pack = async () => {
     setPacking(true);
@@ -36,11 +39,14 @@ export function Recordings({ t, lang }: Props) {
     }
   };
 
+  const refresh = () => backend.listRecordings().then(setList, (e) => setError(asUiError(e)));
   useEffect(() => {
-    backend.listRecordings().then(setList, (e) => setError(asUiError(e)));
+    void refresh();
   }, []);
 
   useEffect(() => {
+    setConfirm(null);
+    setDone(null);
     if (!file) return;
     setRec(null);
     backend.loadRecording(file).then(
@@ -51,6 +57,44 @@ export function Recordings({ t, lang }: Props) {
       (e) => setError(asUiError(e)),
     );
   }, [file]);
+
+  // All words must match: date, time, file name or VIN.
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = list.filter((r) => {
+    if (words.length === 0) return true;
+    const hay = [r.file, when(r.startedAt, lang), r.vin ?? ""].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+
+  const remove = async () => {
+    if (!file) return;
+    setError(null);
+    try {
+      await backend.deleteRecording(file);
+      setFile(null);
+      setRec(null);
+      await refresh();
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
+  const trim = async () => {
+    if (!file) return;
+    setError(null);
+    try {
+      await backend.trimRecording(file, Math.round(view[0]), Math.round(view[1]));
+      const r = await backend.loadRecording(file);
+      setRec(r);
+      setView([0, Math.max(r.durationMs, 2000)]);
+      setConfirm(null);
+      setDone(t.recordings.trimmed);
+      await refresh();
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+  const trimmable = rec ? view[0] > 500 || view[1] < rec.durationMs - 500 : false;
 
   const lanes: Lane[] =
     rec?.series
@@ -83,11 +127,16 @@ export function Recordings({ t, lang }: Props) {
             </p>
           )}
         </div>
+        {list.length > 0 && (
+          <input className="rec-search" type="search" value={query} placeholder={t.recordings.search} onChange={(e) => setQuery(e.target.value)} />
+        )}
         {list.length === 0 ? (
           <p className="empty">{t.recordings.empty}</p>
+        ) : shown.length === 0 ? (
+          <p className="empty">{t.recordings.nothingFound}</p>
         ) : (
           <ul>
-            {list.map((r) => (
+            {shown.map((r) => (
               <li key={r.file}>
                 <button className={file === r.file ? "active" : ""} onClick={() => setFile(r.file)}>
                   <span>{when(r.startedAt, lang)}</span>
@@ -136,11 +185,50 @@ export function Recordings({ t, lang }: Props) {
                 {rec.skippedLines > 0 ? ` · ${t.recordings.skipped}: ${rec.skippedLines}` : ""}
               </p>
             )}
+            <div className="rec-actions">
+              <button
+                className="secondary small"
+                onClick={() => setConfirm(confirm === "trim" ? null : "trim")}
+                disabled={!trimmable}
+                title={trimmable ? undefined : t.recordings.trimHint}
+              >
+                {t.recordings.trim}
+              </button>
+              <button className="secondary small danger" onClick={() => setConfirm(confirm === "delete" ? null : "delete")}>
+                {t.recordings.delete}
+              </button>
+            </div>
+            {confirm === "delete" && (
+              <div className="rec-confirm">
+                <span>{t.recordings.deleteConfirm}</span>
+                <button className="primary small danger" onClick={remove}>
+                  {t.recordings.delete}
+                </button>
+                <button className="link" onClick={() => setConfirm(null)}>
+                  {t.recordings.cancel}
+                </button>
+              </div>
+            )}
+            {confirm === "trim" && (
+              <div className="rec-confirm">
+                <span>{t.recordings.trimConfirm(clock(view[0]), clock(view[1]))}</span>
+                <button className="primary small" onClick={trim}>
+                  {t.recordings.trim}
+                </button>
+                <button className="link" onClick={() => setConfirm(null)}>
+                  {t.recordings.cancel}
+                </button>
+              </div>
+            )}
+            {done && <p className="fine">✓ {done}</p>}
             <p className="fine">{t.recordings.hint}</p>
             <Chart
               lanes={lanes}
               durationMs={rec.durationMs}
-              marks={rec.marks.map(([at, text]) => ({ t: at, text }))}
+              marks={[
+                ...rec.marks.map(([at, text]) => ({ t: at, text })),
+                ...rec.events.map(([at, kind]) => ({ t: at, text: t.recordings.events[kind] ?? kind })),
+              ].sort((a, b) => a.t - b.t)}
               codeTimes={rec.codes.map(([at]) => at)}
               view={view}
               onView={setView}

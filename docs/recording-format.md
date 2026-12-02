@@ -32,6 +32,11 @@ Then, in time order (`t` is milliseconds since the start):
 | `{"type":"pid","t":120,"pid":12,"data":"0AC8"}` | Mode 01 answer: data bytes after `41 pid`, hex |
 | `{"type":"codes","t":5000,"stored":["P0455"],"pending":[]}` | Codes read during the recording |
 | `{"type":"mark","t":7000,"text":"2500 rpm"}` | A mark typed by the user |
+| `{"type":"event","t":9000,"kind":"link-lost"}` | Something the program noticed: `link-lost`, `link-restored` (protocol.md, K-13) |
 | `{"type":"end","t":60000}` | Normal end; missing if the recording was cut off |
 
 Unreadable lines are skipped and counted when the recording is opened.
+
+A trimmed recording (Recordings → Trim) is the same format: the header keeps everything but
+`startedAt`, which moves to the start of the part kept; all times count from there. The full
+original is moved to `Recordings\Deleted\` first.

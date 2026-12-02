@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 
-import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type Progress, type Series, type UiError } from "./api";
+import { activeAlarms, useAlarmSound, useAlarms } from "./alarms";
+import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
 import { Codes } from "./Codes";
 import { Connect } from "./Connect";
+import { Drive } from "./Drive";
 import { ecuName } from "./format";
-import { dicts, initialLang, LANGS, saveLang, type Lang } from "./i18n";
+import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
 import { Live } from "./Live";
 import { ReadinessView } from "./Readiness";
 import { Recordings } from "./Recordings";
+import { LONG_HISTORY_MS, Trends } from "./Trends";
 
-/// Live chart history.
-const HISTORY_MS = 60_000;
+/// What the chart under the live tiles shows.
+const LIVE_WINDOW_MS = 60_000;
 
 export function App() {
   const [lang, setLang] = useState<Lang>(initialLang);
@@ -21,13 +24,18 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "live">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "live" | "trends">("codes");
   const [codes, setCodes] = useState<CodesInfo | null>(null);
   const [reading, setReading] = useState(false);
   const [live, setLive] = useState(false);
   const [record, setRecord] = useState(true);
   const [recordingFile, setRecordingFile] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [link, setLink] = useState<LinkEvent | null>(null);
+  const [drive, setDrive] = useState(false);
+  const [marks, setMarks] = useState<{ t: number; text: string }[]>([]);
+  const [keyMark, setKeyMark] = useState<{ text: string; n: number } | null>(null);
+  const { alarms, sound } = useAlarms();
   const [, setTick] = useState(0);
 
   // Script errors go to the program log, so a problem at the car can be traced afterwards.
@@ -69,7 +77,7 @@ export function App() {
           }
           h.t.push(s.t);
           h.v.push(v);
-          while (h.t.length && h.t[0] < s.t - HISTORY_MS) {
+          while (h.t.length && h.t[0] < s.t - LONG_HISTORY_MS) {
             h.t.shift();
             h.v.shift();
           }
@@ -83,12 +91,22 @@ export function App() {
       }),
       backend.onConnectionLost(() => {
         setLive(false);
+        setRecordingFile(null);
         setConn(null);
-        setError({ kind: "no-answer", message: t.lost });
+        setDrive(false);
+        setLink((l) => (l?.state === "gaveUp" ? l : { state: "gaveUp", seconds: 0 }));
       }),
+      backend.onLink(setLink),
     ];
     return () => subs.forEach((u) => u());
   }, [t]);
+
+  // "Link restored" goes away by itself after a while.
+  useEffect(() => {
+    if (link?.state !== "restored") return;
+    const id = window.setTimeout(() => setLink(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [link]);
 
   // Redraw live values ~8 times a second rather than on every sample.
   useEffect(() => {
@@ -109,6 +127,7 @@ export function App() {
     setProgress(null);
     try {
       const info = await backend.connect(source, options);
+      setLink(null);
       setConn(info);
       setCodes(null);
       setTab("codes");
@@ -152,6 +171,7 @@ export function App() {
     const pids = [...new Set(conn.params.filter((p) => selected.includes(p.id)).map((p) => p.pid))];
     history.current.clear();
     latest.current = {};
+    setMarks([]);
     reads.current = [];
     // The backend's clock starts again from zero with every start; so does the chart.
     now.current = 0;
@@ -179,11 +199,36 @@ export function App() {
 
   const mark = async (text: string) => {
     try {
-      await backend.addMark(text);
+      const at = await backend.addMark(text);
+      setMarks((m) => [...m, { t: at, text }]);
     } catch (e) {
       setError(asUiError(e));
     }
   };
+
+  // F1–F4 put the quick marks while recording, on any screen.
+  const quickMark = useRef<(i: number) => void>(() => undefined);
+  quickMark.current = (i) => {
+    const text = t.drive.quickMarks[i];
+    if (live && recordingFile && text) {
+      void mark(text);
+      setKeyMark((m) => ({ text, n: (m?.n ?? 0) + 1 }));
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const i = ["F1", "F2", "F3", "F4"].indexOf(e.key);
+      if (i < 0) return;
+      e.preventDefault();
+      quickMark.current(i);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const polled = conn ? conn.params.filter((p) => selected.includes(p.id)) : [];
+  const alarmed = live ? activeAlarms(alarms, latest.current) : [];
+  useAlarmSound(alarmed, sound);
 
   // Reads per second over the last 3 s.
   const cut = performance.now() - 3000;
@@ -221,6 +266,21 @@ export function App() {
         </div>
       </header>
 
+      {link && (
+        <div className={`link-banner ${link.state}`} role="status">
+          {link.state === "lost" ? t.link.lost : link.state === "restored" ? t.link.restored(link.seconds) : t.link.gaveUp}
+          {link.state === "gaveUp" && (
+            <button className="link" onClick={() => setLink(null)}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
+      {alarmed.length > 0 && (
+        <div className="alarm-banner" role="alert">
+          {t.alarm.out(alarmed.map((id) => paramName(t, id)).join(", "))}
+        </div>
+      )}
       {error && (
         <div className="alert" role="alert">
           <b>{t.errors[error.kind] ?? t.errors.internal}</b>
@@ -294,11 +354,11 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(["codes", "readiness", "live"] as const).map((k) => (
+              {(["codes", "readiness", "live", "trends"] as const).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
                   {k === "codes" && codes && <em>{codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0)}</em>}
-                  {k === "live" && live && <span className="rec-pip" />}
+                  {(k === "live" || k === "trends") && live && <span className="rec-pip" />}
                 </button>
               ))}
             </nav>
@@ -322,7 +382,45 @@ export function App() {
                 onStart={startLive}
                 onStop={stopLive}
                 onMark={mark}
-                windowMs={HISTORY_MS}
+                onDrive={() => setDrive(true)}
+                windowMs={LIVE_WINDOW_MS}
+              />
+            )}
+            {tab === "trends" && (
+              <Trends
+                t={t}
+                params={polled}
+                history={history.current}
+                marks={marks}
+                live={live}
+                canStart={polled.length > 0}
+                record={record}
+                onRecord={setRecord}
+                recordingFile={recordingFile}
+                now={now.current}
+                rate={rate}
+                onStart={startLive}
+                onStop={stopLive}
+                onMark={mark}
+                onDrive={() => setDrive(true)}
+                onError={setError}
+              />
+            )}
+            {drive && (
+              <Drive
+                t={t}
+                params={polled}
+                latest={latest.current}
+                now={now.current}
+                live={live}
+                canStart={polled.length > 0}
+                recordingFile={recordingFile}
+                link={link}
+                keyMark={keyMark}
+                onMark={mark}
+                onStart={startLive}
+                onStop={stopLive}
+                onClose={() => setDrive(false)}
               />
             )}
           </div>

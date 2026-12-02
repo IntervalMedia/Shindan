@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -27,8 +27,10 @@ pub const SIMULATOR: &str = "simulator";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// A request at least this often keeps the session open (P3max is 5 s).
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
-/// Live data stops after this many failed requests in a row.
+/// After this many failed or unanswered requests in a row the link counts as lost.
 const MAX_ERRORS: u32 = 3;
+/// How long the worker tries to get a lost link back before it gives up (K-13).
+const RESTORE_FOR: Duration = Duration::from_secs(60);
 
 type BoxLink = Box<dyn Link + Send>;
 
@@ -60,6 +62,13 @@ pub type CmdResult<T> = Result<T, UiError>;
 #[derive(Default)]
 pub struct AppState {
     worker: Mutex<Option<Worker>>,
+    /// The recording being written now, so it cannot be deleted or trimmed meanwhile.
+    recording: Arc<Mutex<Option<String>>>,
+}
+
+/// The file being recorded right now, if any.
+pub fn recording_now(state: &AppState) -> Option<String> {
+    state.recording.lock().ok().and_then(|r| r.clone())
 }
 
 struct Worker {
@@ -330,12 +339,12 @@ pub async fn connect(
             cvns,
             trace_file,
         };
-        Ok::<_, UiError>((client, info))
+        Ok::<_, UiError>((client, info, session))
     })
     .await
     .map_err(|e| ui_error("internal", e.to_string()))
     .and_then(|r| r);
-    let (client, info) = match result {
+    let (client, info, session) = match result {
         Ok(ok) => ok,
         Err(e) => {
             // The error says what each wake-up attempt heard (K-10): keep it for later.
@@ -364,6 +373,10 @@ pub async fn connect(
         app: app.clone(),
         info: info.clone(),
         layout: recording::layout_of(info.o2_layout),
+        protocol: session.protocol,
+        wake,
+        key_bytes: session.key_bytes,
+        recording: state.recording.clone(),
     };
     let join = std::thread::Builder::new()
         .name("k-line".into())
@@ -533,6 +546,120 @@ struct Context {
     app: AppHandle,
     info: ConnectInfo,
     layout: O2Layout,
+    /// What woke the ECU, to wake it the same way after a lost link.
+    protocol: Protocol,
+    wake: Wake,
+    key_bytes: [u8; 2],
+    recording: Arc<Mutex<Option<String>>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkEvent {
+    /// `lost`, `restored` or `gaveUp`.
+    state: &'static str,
+    seconds: u64,
+}
+
+enum Restore {
+    Back,
+    GaveUp,
+    Closed,
+}
+
+fn mark_now(live: &mut Option<Live>, text: &str) -> CmdResult<u64> {
+    let l = live
+        .as_mut()
+        .ok_or_else(|| ui_error("not-recording", "not recording"))?;
+    let t = l.t();
+    let r = l
+        .recorder
+        .as_mut()
+        .ok_or_else(|| ui_error("not-recording", "not recording"))?;
+    r.writer
+        .mark(t, text.trim())
+        .map(|_| t)
+        .map_err(|e| ui_error("files", e.to_string()))
+}
+
+fn record_event(live: &mut Option<Live>, kind: &str) {
+    if let Some(l) = live.as_mut() {
+        let t = l.t();
+        if let Some(r) = l.recorder.as_mut() {
+            let _ = r.writer.event(t, kind);
+        }
+    }
+}
+
+/// The link is gone (cable slipped, ignition switched off and on, interference): wakes the
+/// same ECU again for up to a minute. Live data and its recording carry on in the same file, with
+/// events where the link went and came back (K-13). Commands keep working meanwhile.
+fn restore<L: Link>(
+    client: &mut Client<L>,
+    rx: &Receiver<Cmd>,
+    ctx: &Context,
+    live: &mut Option<Live>,
+) -> Restore {
+    let start = Instant::now();
+    let emit = |state, seconds| {
+        let _ = ctx.app.emit("link", LinkEvent { state, seconds });
+    };
+    applog::write("link lost: waking the ECU again");
+    emit("lost", 0);
+    record_event(live, "link-lost");
+    while start.elapsed() < RESTORE_FOR {
+        while let Ok(cmd) = rx.try_recv() {
+            match cmd {
+                Cmd::Close(reply) => {
+                    let file = live.take().and_then(Live::finish);
+                    log_finished(&file);
+                    applog::write("disconnected");
+                    let _ = reply.send(file);
+                    return Restore::Closed;
+                }
+                Cmd::StopLive(reply) => {
+                    let file = live.take().and_then(Live::finish);
+                    log_finished(&file);
+                    let _ = reply.send(file);
+                }
+                Cmd::ReadCodes(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
+                Cmd::StartLive { reply, .. } => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
+                Cmd::Mark(text, reply) => {
+                    let _ = reply.send(mark_now(live, &text));
+                }
+            }
+        }
+        match client.reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu) {
+            Ok(_) => {
+                let secs = start.elapsed().as_secs();
+                applog::write(&format!("link restored after {secs} s"));
+                emit("restored", secs);
+                record_event(live, "link-restored");
+                return Restore::Back;
+            }
+            // The port itself is gone (USB unplugged): nothing to wake through.
+            Err(e @ kline::Error::Io(_)) => {
+                applog::write(&format!("link not restored: {e}"));
+                break;
+            }
+            Err(e) => {
+                applog::write(&format!("link restore attempt: {e}"));
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }
+    let secs = start.elapsed().as_secs();
+    applog::write(&format!("link not restored within {secs} s"));
+    emit("gaveUp", secs);
+    let file = live.take().and_then(Live::finish);
+    log_finished(&file);
+    let _ = ctx.app.emit("live-ended", EndedEvent { error: None, file });
+    let _ = ctx.app.emit("connection-lost", ());
+    Restore::GaveUp
 }
 
 struct Recorder {
@@ -590,6 +717,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
     let mut quiet_since = Instant::now();
     let mut keep_alive_misses = 0;
     loop {
+        if let Ok(mut r) = ctx.recording.lock() {
+            *r = live
+                .as_ref()
+                .and_then(|l| l.recorder.as_ref().map(|r| r.file.clone()));
+        }
         let cmd = if live.is_some() {
             match rx.try_recv() {
                 Ok(c) => Some(c),
@@ -683,21 +815,7 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 quiet_since = Instant::now();
             }
             Some(Cmd::Mark(text, reply)) => {
-                let r = match live.as_mut() {
-                    Some(l) => {
-                        let t = l.t();
-                        match l.recorder.as_mut() {
-                            Some(r) => r
-                                .writer
-                                .mark(t, text.trim())
-                                .map(|_| t)
-                                .map_err(|e| ui_error("files", e.to_string())),
-                            None => Err(ui_error("not-recording", "not recording")),
-                        }
-                    }
-                    None => Err(ui_error("not-recording", "not recording")),
-                };
-                let _ = reply.send(r);
+                let _ = reply.send(mark_now(&mut live, &text));
             }
             None => {}
         }
@@ -710,6 +828,17 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
             let pid = l.schedule[l.next % l.schedule.len()];
             l.next = l.next.wrapping_add(1);
             match client.current(pid) {
+                // No answer at all: the session may be gone (the ECU closes it after 5 s).
+                Ok(answers) if answers.is_empty() => {
+                    l.errors += 1;
+                    if l.errors >= MAX_ERRORS {
+                        l.errors = 0;
+                        match restore(&mut client, &rx, &ctx, &mut live) {
+                            Restore::Back => {}
+                            Restore::GaveUp | Restore::Closed => break,
+                        }
+                    }
+                }
                 Ok(answers) => {
                     l.errors = 0;
                     let t = l.t();
@@ -733,16 +862,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                     l.errors += 1;
                     applog::write(&format!("live data: PID {pid:02X}: {e}"));
                     if l.errors >= MAX_ERRORS {
-                        let file = live.take().and_then(Live::finish);
-                        applog::write("live data stopped after repeated errors");
-                        log_finished(&file);
-                        let _ = ctx.app.emit(
-                            "live-ended",
-                            EndedEvent {
-                                error: Some(e.into()),
-                                file,
-                            },
-                        );
+                        l.errors = 0;
+                        match restore(&mut client, &rx, &ctx, &mut live) {
+                            Restore::Back => {}
+                            Restore::GaveUp | Restore::Closed => break,
+                        }
                     }
                 }
             }
@@ -755,11 +879,17 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
             }
             quiet_since = Instant::now();
             if keep_alive_misses >= 2 {
-                applog::write("connection lost: no answer to keep-alive");
-                let _ = ctx.app.emit("connection-lost", ());
-                break;
+                keep_alive_misses = 0;
+                applog::write("no answer to keep-alive");
+                match restore(&mut client, &rx, &ctx, &mut live) {
+                    Restore::Back => {}
+                    Restore::GaveUp | Restore::Closed => break,
+                }
             }
         }
+    }
+    if let Ok(mut r) = ctx.recording.lock() {
+        *r = None;
     }
 }
 

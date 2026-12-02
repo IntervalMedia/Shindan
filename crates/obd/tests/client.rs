@@ -374,3 +374,23 @@ fn single_answers_do_not_wait_for_more_ecus() {
     let per_request = (client.link_mut().now() - start) / 10;
     assert!(per_request < Duration::from_millis(240), "{per_request:?}");
 }
+
+#[test]
+fn link_comes_back_after_the_ecu_closed_the_session() {
+    // The cable slipped out for longer than P3max: the ECU closed the session and stops answering
+    // until it is woken again (K-13).
+    let mut client = fx35();
+    client.supported(0x01).expect("supported");
+    kline::Link::sleep(client.link_mut(), Duration::from_secs(8));
+    assert!(client.current(0x0C).expect("silent").is_empty());
+    let s = client
+        .reconnect(Protocol::Iso9141, Wake::Break, [0x08, 0x08], Some(0x10))
+        .expect("reconnect");
+    assert_eq!(s.protocol, Protocol::Iso9141);
+    assert_eq!(client.current(0x0C).expect("rpm").len(), 1);
+    // Another ECU (other key bytes) is refused.
+    kline::Link::sleep(client.link_mut(), Duration::from_secs(8));
+    assert!(client
+        .reconnect(Protocol::Iso9141, Wake::Break, [0x94, 0x94], Some(0x10))
+        .is_err());
+}

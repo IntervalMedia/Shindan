@@ -9,7 +9,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::session::{ui_error, CmdResult};
+use crate::applog;
+use crate::session::{recording_now, ui_error, AppState, CmdResult};
 
 pub const RECORDINGS_DIR: &str = "Recordings";
 pub const LOGS_DIR: &str = "Exchange logs";
@@ -72,7 +73,9 @@ fn summarize(path: &Path) -> Option<RecordingInfo> {
                 cut_off = false;
                 break;
             }
-            Ok(Line::Pid { t, .. } | Line::Mark { t, .. } | Line::Codes { t, .. }) => {
+            Ok(
+                Line::Pid { t, .. } | Line::Mark { t, .. } | Line::Codes { t, .. } | Line::Event { t, .. },
+            ) => {
                 duration = t;
                 break;
             }
@@ -109,6 +112,77 @@ pub async fn load_recording(app: AppHandle, file: String) -> CmdResult<Loaded> {
     let path = recording_path(&app, &file)?;
     let text = fs::read_to_string(&path).map_err(|e| ui_error("files", e.to_string()))?;
     recording::load(&text).map_err(|e| ui_error("files", e))
+}
+
+pub const DELETED_DIR: &str = "Deleted";
+
+/// A free name in `Recordings\Deleted\` for `name` (adds " (2)", " (3)"… if taken).
+fn deleted_target(app: &AppHandle, name: &str) -> CmdResult<PathBuf> {
+    let dir = app_dir(app, RECORDINGS_DIR)?.join(DELETED_DIR);
+    fs::create_dir_all(&dir).map_err(|e| ui_error("files", e.to_string()))?;
+    let stem = name.strip_suffix(&format!(".{EXTENSION}")).unwrap_or(name);
+    let mut path = dir.join(name);
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}).{EXTENSION}"));
+        n += 1;
+    }
+    Ok(path)
+}
+
+fn not_recording_now(state: &AppState, file: &str) -> CmdResult<()> {
+    if recording_now(state).as_deref() == Some(file) {
+        return Err(ui_error("busy", format!("{file} is being recorded")));
+    }
+    Ok(())
+}
+
+/// Moves a recording to `Recordings\Deleted\`: out of the list, but not gone. The user can move
+/// it back in Explorer.
+#[tauri::command]
+pub async fn delete_recording(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    file: String,
+) -> CmdResult<()> {
+    not_recording_now(&state, &file)?;
+    let from = recording_path(&app, &file)?;
+    let to = deleted_target(&app, &file)?;
+    fs::rename(&from, &to).map_err(|e| ui_error("files", e.to_string()))?;
+    applog::write(&format!("recording moved to {DELETED_DIR}: {file}"));
+    Ok(())
+}
+
+/// Keeps only `from_ms..=to_ms` of a recording. The full original goes to `Recordings\Deleted\`
+/// first, so a wrong cut loses nothing.
+#[tauri::command]
+pub async fn trim_recording(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    file: String,
+    from_ms: u64,
+    to_ms: u64,
+) -> CmdResult<()> {
+    not_recording_now(&state, &file)?;
+    let path = recording_path(&app, &file)?;
+    let text = fs::read_to_string(&path).map_err(|e| ui_error("files", e.to_string()))?;
+    let started = recording::load(&text)
+        .map_err(|e| ui_error("files", e))?
+        .header
+        .started_at;
+    let new_start = chrono::DateTime::parse_from_rfc3339(&started)
+        .map(|t| {
+            (t + chrono::Duration::milliseconds(i64::try_from(from_ms).unwrap_or(0)))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+        })
+        .unwrap_or(started);
+    let cut = recording::trim(&text, from_ms, to_ms, &new_start).map_err(|e| ui_error("files", e))?;
+    let stem = file.strip_suffix(&format!(".{EXTENSION}")).unwrap_or(&file);
+    let backup = deleted_target(&app, &format!("{stem} (before trim).{EXTENSION}"))?;
+    fs::copy(&path, &backup).map_err(|e| ui_error("files", e.to_string()))?;
+    fs::write(&path, cut).map_err(|e| ui_error("files", e.to_string()))?;
+    applog::write(&format!("recording trimmed to {from_ms}..{to_ms} ms: {file}"));
+    Ok(())
 }
 
 #[tauri::command]
