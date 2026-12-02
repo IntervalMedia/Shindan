@@ -274,6 +274,12 @@ export function App() {
                 <dd className="num">{conn.vin ?? t.connected.none}</dd>
                 <dt>{t.connected.calid}</dt>
                 <dd className="num">{conn.calids.length ? conn.calids.join(", ") : t.connected.none}</dd>
+                {conn.cvns.length > 0 && (
+                  <>
+                    <dt>CVN</dt>
+                    <dd className="num">{conn.cvns.join(", ")}</dd>
+                  </>
+                )}
               </dl>
               <div className="ecu-actions">
                 {conn.traceFile && (

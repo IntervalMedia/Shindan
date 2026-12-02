@@ -20,8 +20,8 @@ Sources:
   pins 12 (TX), 13 (RX) and a clock on 9, 14 or 15.
 - **[DAP4CS]** dap4cs.com, "KWP2000 one-byte header": Nissan ECUs answer KWP2000 messages without
   address bytes.
-- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE — **none yet**; results will go to
-  `fixtures/fx35/` and into this file.
+- **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `fixtures/fx35/`.
+  First connection 2026-12-02, results in §10.
 
 ## 1. Physical link
 
@@ -41,8 +41,9 @@ Sources:
 | ISO 14230-4, 5-baud init | address `33` at 5 baud | `55`, kb1, `8F` | ISO 14230-2 |
 | ISO 9141-2 | address `33` at 5 baud | `55`, `08 08` or `94 94` | `68 6A F1` / `48 6B xx` |
 
-Sources: [14230-2], [14230-4], [9141-2]. Which one the 2003 FX35 engine ECU answers is
-**unconfirmed**: "Automatic" tries them in the order above; the answer goes into [FX35].
+Sources: [14230-2], [14230-4], [9141-2]. The 2003 FX35 engine ECU answers **ISO 9141-2** only,
+key bytes `08 08`; the fast init gets only the cable's echo back [FX35]. "Automatic" still tries
+the fast init first (it costs 0.4 s) because other Nissans of these years may use it.
 
 ## 3. Framing
 
@@ -63,12 +64,13 @@ header format, including Nissan's one-byte header without addresses ([DAP4CS]).
 | K-2 | "Automatic" tries fast init first, then one 5-baud init; its key bytes decide between ISO 14230 and ISO 9141-2. | Fast init takes 0.4 s, the 5-baud init 2.5 s. |
 | K-3 | The fast-init low pulse is made with the serial break signal (default) or with one `00` byte at 360 baud (start bit + 8 zero bits = 25 ms). Sleeps for the wake-up spin for the last few ms. | Windows' sleep may overshoot by up to 15.6 ms; TiniL is 25 ± 1 ms. Which method works through a given cable is **unconfirmed** until tried on the car. |
 | K-4 | Every byte we send is written alone with P4 = 5 ms after the previous one; then the echo is read and compared. After the fast init the echo is detected: if the bytes read back are not our message, they are the start of the answer and are kept. | P4 is 5–20 ms for OBD [14230-4]; the echo proves the cable and the line work. |
-| K-5 | Wait for an answer up to 100 ms (P2), for the rest of a message up to 60 ms between bytes, and keep at least 60 ms (P3) before each request. | The standard P2max is 50 ms and P1max 20 ms; the USB chip adds up to its latency timer (16 ms by default). |
+| K-5 | Wait for an answer up to 100 ms (P2) and for the rest of a message up to 80 ms between bytes. Before each request the line must have been quiet for 60 ms (P3): bytes still arriving are read and thrown away until it is. | The standard P2max is 50 ms and P1max 20 ms; the USB chip adds up to its latency timer (16 ms by default). An ECU may still be sending a long answer: talking over it garbles both ([FX35]: "cable echo" errors). |
 | K-6 | 5-baud init: address `33`, sync `55` within 400 ms, key bytes, then after 30 ms (W4) the inverted key byte 2; the ECU must answer `CC` (inverted address). | [9141-2], [14230-2]. |
-| K-7 | ISO 14230: a message ends when the length from its header is reached. ISO 9141-2: a message ends after 10 ms of silence once its checksum matches, or after 60 ms regardless; more than 11 bytes is an error. | ISO 9141-2 has no length byte; messages are separated by P2 ≥ 25 ms. |
+| K-7 | ISO 14230: a message ends when the length from its header is reached. ISO 9141-2: the length comes from the answer's first data bytes (SAE J1979: `41 pid` + the PID's size, `42 pid frame` + size, `43`/`47` + 6, `49 00/02/04/06 n` + 4, `7F sid code`). Only for anything else, the message ends after 20 ms of silence once its checksum matches, or after 80 ms regardless; more than 11 bytes is an error. | ISO 9141-2 has no length byte. Ending at "checksum matches" is not safe: `48 6B 10 41 04` adds up to its own last byte, so every PID 04 answer looked complete after five bytes whenever the USB delivered the rest 16 ms later ([FX35]). |
 | K-8 | After a request, every answer arriving within P2 of the previous one is collected (several ECUs may answer one functional request). `7F sid 78` ("response pending") extends the wait to 5 s. | [14230-2]. |
 | K-9 | No message closes the session: it ends by itself after 5 s without requests (P3max). While connected and idle, the app sends `01 00` every 2 s. | P3max = 5 s [14230-4]; StopCommunication is not needed and stays off the allow-list. |
 | K-10 | When no wake-up works, the error lists what each attempt heard: nothing at all (cable or wiring), only the cable's echo (the ECU did not wake up), or which bytes came back (wrong protocol or timing). | Silence and a wrong answer need different fixes. |
+| K-11 | After a failed exchange, wait for 300 ms of quiet line before the one repeat (O-2). | The ECU may have paused inside an answer and still be finishing it. |
 
 ## 5. What may be sent (allow-list)
 
@@ -133,8 +135,8 @@ Formulas from [J1979]; A, B are the first and second data bytes after `41 pid`.
 | 45, 47, 49, 4A, 4C | Throttle / pedal positions | A × 100/255 % |
 | 46 | Ambient air temperature | A − 40 °C |
 
-Which of these the 2003 FX35 engine ECU supports is **unconfirmed**: the program asks the ECU
-(`01 00`, …) and shows only what it reports.
+The program asks the ECU (`01 00`, …) and shows only what it reports. The 2003 FX35 engine ECU
+reports `01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 14 15 18 19 1C 21` [FX35].
 
 ## 7. Fault codes
 
@@ -153,9 +155,26 @@ each with its page number.
 
 | Question | How to check |
 |---|---|
-| Which protocol the 2003 FX35 engine ECU uses for OBD-II | Connect with "Automatic" and the exchange log on; the protocol is shown after connecting. |
-| Does the break signal make a correct 25 ms pulse through the FTDI cable? | If the fast init fails, try "Byte 00 at 360 baud"; if both fail, record an exchange log. An oscilloscope on pin 7 settles it. |
-| ECU addresses (engine `10`?) and whether the A/T ECU answers OBD requests | Shown after connecting ("ECUs answering"). |
-| Does the ECU answer mode 09 (VIN)? | Shown after connecting. |
+| The FX35 engine ECU reports PID 01 = `02 06 64 20`: lamp off but **2 codes**, while modes 03 and 07 return none; **misfire and catalyst monitors not supported**, which an OBD-II car should have. Our decoding follows [J1979] byte for byte; is the ECU reporting this, or do we misread it? | Read the same car with another scanner (any ELM327 app shows readiness and the code count) and compare. Check again after a drive with the engine warm. |
+| Does the break signal make a correct 25 ms pulse through the FTDI cable? | Not needed for the FX35 (5-baud init). Matters for cars with the fast init. |
+| Does the A/T ECU answer OBD requests? | Only `10` answered on the FX35 2003 [FX35]. |
 | Consult II: ECU address, service set, identifier table | Stage 3, read-only, after its own specification in this file. |
 | Consult I on pins 12/13 for the other ECUs | Stage 4: needs another cable; pinout from the GI section of the manual. |
+
+## 10. Infiniti FX35 S50 2003 (VQ35DE) — what the car showed [FX35]
+
+First connection 2026-12-02, engine at idle and warming up; `fixtures/fx35/2026-12-02`.
+
+| Item | Value |
+|---|---|
+| Protocol | ISO 9141-2, 5-baud init, key bytes `08 08`; fast init: no answer |
+| Engine ECU address | `10` (the only one answering) |
+| 5-baud timing | sync `55` about 220 ms after the address (W1 ≤ 300 ms) |
+| Answer timing | first byte about 30 ms after our request (P2); bytes 16 ms apart in one- or two-byte chunks (cable latency timer at the default 16 ms) |
+| Speed | about 3 requests per second |
+| Supported PIDs | `01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 14 15 18 19 1C 21` |
+| O2 sensors | PIDs 14, 15, 18, 19 answer: bank 1 and 2, sensors 1 and 2 (PID 13 not read yet); sensor 2 is not used for trim (B = `FF`) |
+| Mode 09 | items 03–06 supported (no VIN); calibration IDs `1CG071`, `RX1001` |
+| Modes 03 / 07 | no codes (single message `43 00 00 00 00 00 00`) |
+| Freeze frame | none (PID 02 = `00 00`) |
+| PID 01 | `02 06 64 20` (see §9) |

@@ -201,6 +201,7 @@ pub struct ConnectInfo {
     params: Vec<ParamInfo>,
     vin: Option<String>,
     calids: Vec<String>,
+    cvns: Vec<String>,
     trace_file: Option<String>,
 }
 
@@ -263,20 +264,39 @@ pub async fn connect(
         let main = ecu.and_then(|e| supported.get(&e)).unwrap_or(&empty);
         let layout = Client::<BoxLink>::o2_layout(main);
         progress("info");
-        let infos = client.vehicle_info_supported().unwrap_or_default();
+        // Vehicle information is optional (mode 09 before 2005): a failure here is logged and
+        // does not stop the connection.
+        let logged = |what: &str, e: kline::Error| applog::write(&format!("{what} failed: {e}"));
+        let infos = client.vehicle_info_supported().unwrap_or_else(|e| {
+            logged("09 00", e);
+            Default::default()
+        });
+        let main_of =
+            |m: BTreeMap<Ecu, Vec<String>>| ecu.and_then(|e| m.get(&e).cloned()).unwrap_or_default();
         let vin = if infos.contains(&0x02) {
-            client
-                .vehicle_info_text(0x02)
-                .ok()
-                .and_then(|m| m.into_values().next())
+            match client.vin() {
+                Ok(m) => ecu.and_then(|e| m.get(&e).cloned()),
+                Err(e) => {
+                    logged("VIN", e);
+                    None
+                }
+            }
         } else {
             None
         };
         let calids = if infos.contains(&0x04) {
-            client
-                .vehicle_info_text(0x04)
-                .map(|m| m.into_values().collect())
-                .unwrap_or_default()
+            client.calibration_ids().map(main_of).unwrap_or_else(|e| {
+                logged("calibration IDs", e);
+                Vec::new()
+            })
+        } else {
+            Vec::new()
+        };
+        let cvns = if infos.contains(&0x06) {
+            client.cvns().map(main_of).unwrap_or_else(|e| {
+                logged("CVN", e);
+                Vec::new()
+            })
         } else {
             Vec::new()
         };
@@ -307,6 +327,7 @@ pub async fn connect(
             params,
             vin,
             calids,
+            cvns,
             trace_file,
         };
         Ok::<_, UiError>((client, info))
@@ -323,13 +344,15 @@ pub async fn connect(
         }
     };
     applog::write(&format!(
-        "connected: {}, key bytes {}, echo {}, ECU {}, {} values, VIN {}{}",
+        "connected: {}, key bytes {}, echo {}, ECU {}, {} values, VIN {}, CALID {}, CVN {}{}",
         info.protocol,
         info.key_bytes,
         if info.echo { "yes" } else { "no" },
         info.ecu.map_or("?".into(), |a| format!("{a:02X}")),
         info.params.len(),
         info.vin.as_deref().unwrap_or("—"),
+        info.calids.join(" "),
+        info.cvns.join(" "),
         info.trace_file
             .as_deref()
             .map(|f| format!(", exchange log {f}"))

@@ -49,6 +49,7 @@ export interface ConnectInfo {
   params: ParamInfo[];
   vin: string | null;
   calids: string[];
+  cvns: string[];
   traceFile: string | null;
 }
 

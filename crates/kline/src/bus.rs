@@ -93,6 +93,8 @@ pub struct Timing {
     pub w1_max: Duration,
     /// Pause before answering the key bytes (W4 = 25–50 ms).
     pub w4: Duration,
+    /// Quiet line awaited after a failed exchange before trying again (K-11).
+    pub settle: Duration,
 }
 
 impl Default for Timing {
@@ -105,12 +107,13 @@ impl Default for Timing {
             p2_extended: Duration::from_millis(5000),
             p3_min: Duration::from_millis(60),
             p4: Duration::from_millis(5),
-            byte_gap: Duration::from_millis(60),
-            iso9141_end: Duration::from_millis(10),
+            byte_gap: Duration::from_millis(80),
+            iso9141_end: Duration::from_millis(20),
             echo: Duration::from_millis(60),
             slow_bit: Duration::from_millis(200),
             w1_max: Duration::from_millis(400),
             w4: Duration::from_millis(30),
+            settle: Duration::from_millis(300),
         }
     }
 }
@@ -252,7 +255,7 @@ impl<L: Link> Bus<L> {
         self.link.discard_input()?;
         let mut echo = None;
         self.send(&frame::kwp_request(&[START_COMMUNICATION]), &mut echo)?;
-        let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max)? {
+        let answer = match self.read_message(Protocol::Kwp2000Fast, t.p2_max, &|_| None)? {
             Some(m) => m,
             None if echo == Some(true) => return Err(Error::Silent("only the cable's echo came back")),
             None => return Err(Error::Silent("nothing came back, not even the cable's echo")),
@@ -323,9 +326,20 @@ impl<L: Link> Bus<L> {
     /// Sends one request and returns every answer that arrives within P2 of the previous one
     /// (several ECUs may answer one functional request). `7F sid 78` extends the wait (K-8).
     pub fn request(&mut self, payload: &[u8]) -> Result<Vec<Message>> {
+        self.request_sized(payload, &|_| None)
+    }
+
+    /// Like [`Bus::request`], with the length of an ISO 9141-2 answer known from its first data
+    /// bytes: `size(data so far)` returns the number of data bytes once it can tell (K-7). Without
+    /// it, an answer whose first bytes happen to add up to the next byte ends too early.
+    pub fn request_sized(
+        &mut self,
+        payload: &[u8],
+        size: &dyn Fn(&[u8]) -> Option<usize>,
+    ) -> Result<Vec<Message>> {
         let session = self.session.clone().ok_or(Error::NotConnected)?;
         let t = self.timing;
-        self.link.sleep(t.p3_min);
+        self.wait_quiet()?;
         let msg = match session.protocol {
             Protocol::Iso9141 => frame::iso9141_request(payload),
             _ => frame::kwp_request(payload),
@@ -334,7 +348,7 @@ impl<L: Link> Bus<L> {
         self.send(&msg, &mut echo)?;
         let mut out = Vec::new();
         let mut wait = t.p2_max;
-        while let Some(m) = self.read_message(session.protocol, wait)? {
+        while let Some(m) = self.read_message(session.protocol, wait, size)? {
             if let [NEGATIVE, _, RESPONSE_PENDING] = m.data.as_slice() {
                 wait = t.p2_extended;
                 continue;
@@ -393,6 +407,30 @@ impl<L: Link> Bus<L> {
         }
     }
 
+    /// Waits until the line has been quiet for P3 before we talk (K-5). An ECU may still be sending
+    /// the rest of a long answer (eight messages for two calibration IDs take a second); talking
+    /// over it garbles both. Whatever arrives meanwhile is thrown away.
+    fn wait_quiet(&mut self) -> Result<()> {
+        self.quiet_for(self.timing.p3_min)
+    }
+
+    /// After a failed exchange: waits for a longer quiet line before the next request (K-11). The
+    /// ECU may have paused in the middle of an answer and still be finishing it.
+    pub fn settle(&mut self) -> Result<()> {
+        self.quiet_for(self.timing.settle)
+    }
+
+    fn quiet_for(&mut self, quiet: Duration) -> Result<()> {
+        self.pending.clear();
+        // An ECU that never stops would be a fault: give up after about 1 KB of chatter.
+        for _ in 0..1024 {
+            if self.link.read(quiet)?.is_none() {
+                return Ok(());
+            }
+        }
+        Err(Error::Timeout("a quiet line"))
+    }
+
     fn next(&mut self, timeout: Duration) -> Result<Option<u8>> {
         if let Some(b) = self.pending.pop_front() {
             return Ok(Some(b));
@@ -401,7 +439,12 @@ impl<L: Link> Bus<L> {
     }
 
     /// Reads one message: `None` if nothing starts within `first`.
-    fn read_message(&mut self, protocol: Protocol, first: Duration) -> Result<Option<Message>> {
+    fn read_message(
+        &mut self,
+        protocol: Protocol,
+        first: Duration,
+        size: &dyn Fn(&[u8]) -> Option<usize>,
+    ) -> Result<Option<Message>> {
         let Some(b) = self.next(first)? else {
             return Ok(None);
         };
@@ -421,10 +464,22 @@ impl<L: Link> Bus<L> {
             }
             frame::parse_kwp(&buf)?
         } else {
-            // ISO 9141-2 has no length byte: the message ends at a short silence once the checksum
-            // matches, or at a long one regardless (K-7).
+            // ISO 9141-2 has no length byte. The length comes from the answer's first data bytes
+            // when the caller knows the service; otherwise the message ends at a short silence
+            // once the checksum matches, or at a long one regardless (K-7).
             loop {
                 let n = buf.len();
+                if let Some(data) = buf.get(3..).and_then(size) {
+                    let total = 3 + data.min(frame::ISO9141_MAX_DATA) + 1;
+                    if n >= total {
+                        break;
+                    }
+                    let b = self
+                        .next(self.timing.byte_gap)?
+                        .ok_or(Error::Timeout("the rest of a message"))?;
+                    buf.push(b);
+                    continue;
+                }
                 let complete = n >= 5 && checksum(&buf[..n - 1]) == buf[n - 1];
                 let wait = if complete {
                     self.timing.iso9141_end

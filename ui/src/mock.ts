@@ -66,6 +66,7 @@ const info: ConnectInfo = {
   params: PARAMS,
   vin: "JNRAS08U00X000000",
   calids: ["SIMULATOR-0001"],
+  cvns: ["1234ABCD"],
   traceFile: null,
 };
 

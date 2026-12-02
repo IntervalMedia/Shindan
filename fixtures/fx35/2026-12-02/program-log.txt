@@ -1,0 +1,44 @@
+2026-12-02 06:53:34  start: Shindan 0.1.0 (windows x86_64)
+2026-12-02 06:53:52  start: Shindan 0.1.0 (windows x86_64)
+2026-12-02 06:54:34  start: Shindan 0.1.0 (windows x86_64)
+2026-12-02 06:54:42  connect: COM4, protocol auto, wake-up break
+2026-12-02 06:54:46  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —
+2026-12-02 06:54:47  codes failed: cable echo: sent 6A, got F7
+2026-12-02 06:55:20  codes: ECU 10: stored [], pending []
+2026-12-02 06:55:40  live data stopped
+2026-12-02 06:55:40  disconnected
+2026-12-02 06:55:42  connect: COM4, protocol auto, wake-up break
+2026-12-02 06:55:48  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —
+2026-12-02 06:55:50  codes failed: bad message: 3 bytes
+2026-12-02 06:56:05  live data stopped
+2026-12-02 06:56:05  disconnected
+2026-12-02 06:56:07  connect: COM4, protocol auto, wake-up break
+2026-12-02 06:56:12  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —
+2026-12-02 06:56:12  codes failed: cable echo: sent 6A, got 00
+2026-12-02 06:56:23  live data stopped
+2026-12-02 06:56:23  disconnected
+2026-12-02 06:56:41  connect: COM4, protocol auto, wake-up break
+2026-12-02 06:56:46  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —, exchange log 2026-12-02 06-56-41.txt
+2026-12-02 06:56:51  codes: ECU 10: stored [], pending []
+2026-12-02 06:57:10  developer bundle: Shindan 0.1.0 2026-12-02 06-57.zip (2 files)
+2026-12-02 06:57:17  live data stopped
+2026-12-02 06:57:17  disconnected
+2026-12-02 06:57:42  connect: COM4, protocol auto, wake-up zero-byte
+2026-12-02 06:57:47  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —, exchange log 2026-12-02 06-57-42.txt
+2026-12-02 06:57:50  codes failed: bad message: 3 bytes
+2026-12-02 06:57:57  developer bundle: Shindan 0.1.0 2026-12-02 06-57.zip (3 files)
+2026-12-02 06:58:03  live data stopped
+2026-12-02 06:58:03  disconnected
+2026-12-02 06:58:19  connect: COM4, protocol iso14230-fast, wake-up break
+2026-12-02 06:58:19  connect failed (COM4, protocol iso14230-fast, wake-up break): the ECU does not answer: fast init: only the cable's echo came back
+2026-12-02 06:58:39  connect: COM4, protocol auto, wake-up break
+2026-12-02 06:58:44  connected: iso9141, key bytes 08 08, echo yes, ECU 10, 23 values, VIN —, exchange log 2026-12-02 06-58-39.txt
+2026-12-02 06:58:49  codes: ECU 10: stored [], pending []
+2026-12-02 06:59:22  live data: 18 PIDs, recording 2026-12-02 06-59-22.shrec
+2026-12-02 06:59:23  live data: PID 04: bad message: 2 bytes
+2026-12-02 06:59:34  live data: PID 04: bad message: 2 bytes
+2026-12-02 06:59:40  live data: PID 04: bad message: 2 bytes
+2026-12-02 06:59:46  live data: PID 04: bad message: 2 bytes
+2026-12-02 06:59:58  live data: PID 04: bad message: 2 bytes
+2026-12-02 07:00:28  live data stopped, recording saved: 2026-12-02 06-59-22.shrec
+2026-12-02 07:05:19  start: Shindan 0.1.0 (windows x86_64)

@@ -63,10 +63,12 @@ impl<L: Link> Client<L> {
         if !is_allowed(&payload) {
             return Err(Error::Framing(format!("refused to send {payload:02X?}")));
         }
-        let messages = match self.bus.request(&payload) {
+        let size = pids::answer_len;
+        let messages = match self.bus.request_sized(&payload, &size) {
             Ok(m) => m,
             Err(Error::Checksum { .. } | Error::Framing(_) | Error::Timeout(_) | Error::Echo { .. }) => {
-                self.bus.request(&payload)?
+                self.bus.settle()?;
+                self.bus.request_sized(&payload, &size)?
             }
             Err(e) => return Err(e),
         };
@@ -189,9 +191,9 @@ impl<L: Link> Client<L> {
         Ok(out)
     }
 
-    /// Mode 09 item (VIN `02`, calibration ID `04`) per ECU as text. On the K-line every message
-    /// carries a counter and 4 bytes; leading zero padding is dropped (O-5).
-    pub fn vehicle_info_text(&mut self, info: u8) -> Result<BTreeMap<Ecu, String>> {
+    /// Mode 09 item per ECU as raw bytes. On the K-line every message carries a counter and
+    /// 4 bytes; messages are joined in counter order (O-5).
+    pub fn vehicle_info_bytes(&mut self, info: u8) -> Result<BTreeMap<Ecu, Vec<u8>>> {
         let mut parts: BTreeMap<Ecu, Vec<(u8, Vec<u8>)>> = BTreeMap::new();
         for a in self.send(Request::VehicleInfo { info })? {
             if let Some((&n, rest)) = a.data.split_first() {
@@ -202,15 +204,43 @@ impl<L: Link> Client<L> {
             .into_iter()
             .map(|(ecu, mut msgs)| {
                 msgs.sort_by_key(|(n, _)| *n);
-                let bytes: Vec<u8> = msgs.into_iter().flat_map(|(_, d)| d).collect();
-                let text: String = bytes
-                    .iter()
-                    .filter(|b| b.is_ascii_graphic())
-                    .map(|&b| b as char)
-                    .collect();
-                (ecu, text)
+                (ecu, msgs.into_iter().flat_map(|(_, d)| d).collect())
             })
+            .collect())
+    }
+
+    /// VIN (`09 02`) per ECU: 17 characters after zero padding.
+    pub fn vin(&mut self) -> Result<BTreeMap<Ecu, String>> {
+        Ok(self
+            .vehicle_info_bytes(0x02)?
+            .into_iter()
+            .map(|(ecu, b)| (ecu, text(&b)))
             .filter(|(_, t)| !t.is_empty())
+            .collect())
+    }
+
+    /// Calibration IDs (`09 04`) per ECU: 16 bytes each, padded with zeros (SAE J1979). One ECU may
+    /// have several (the FX35 2003 engine ECU has two).
+    pub fn calibration_ids(&mut self) -> Result<BTreeMap<Ecu, Vec<String>>> {
+        Ok(self
+            .vehicle_info_bytes(0x04)?
+            .into_iter()
+            .map(|(ecu, b)| (ecu, b.chunks(16).map(text).filter(|t| !t.is_empty()).collect()))
+            .collect())
+    }
+
+    /// Calibration verification numbers (`09 06`) per ECU: 4 bytes each, shown as hex.
+    pub fn cvns(&mut self) -> Result<BTreeMap<Ecu, Vec<String>>> {
+        Ok(self
+            .vehicle_info_bytes(0x06)?
+            .into_iter()
+            .map(|(ecu, b)| {
+                let list = b
+                    .chunks_exact(4)
+                    .map(|c| c.iter().map(|x| format!("{x:02X}")).collect::<String>())
+                    .collect();
+                (ecu, list)
+            })
             .collect())
     }
 
@@ -229,4 +259,13 @@ impl<L: Link> Client<L> {
         }
         Ok(out)
     }
+}
+
+/// Printable characters of a mode 09 text item; zero padding and other bytes dropped.
+fn text(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .filter(|b| b.is_ascii_graphic())
+        .map(|&b| b as char)
+        .collect()
 }

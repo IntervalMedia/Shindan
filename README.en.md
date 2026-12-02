@@ -11,9 +11,9 @@ and records drives.
 
 The program **only reads**: it does not clear codes, switch anything on or change anything in the car.
 
-> Version 0.1 is the first one. It covers standard OBD-II and is tested against the simulator; it
-> has not been tried on a car yet. Nissan Consult II data (more values, reference values from the
-> service manual) and the ABS unit come in later versions.
+> Version 0.1 is the first one. It covers standard OBD-II and is tested on a 2003 FX35. Nissan
+> Consult II data (more values, reference values from the service manual) and the ABS unit come in
+> later versions.
 
 ![Codes](docs/images/codes-en.png)
 
@@ -30,7 +30,7 @@ is made up).
 
 | Car | What works |
 |---|---|
-| **Infiniti FX35 S50 2003 (VQ35DE)** — reference | Standard OBD-II: codes, freeze frame, readiness, live data. Testing on the car is the next step |
+| **Infiniti FX35 S50 2003 (VQ35DE)** — reference | Standard OBD-II over ISO 9141-2: codes, freeze frame, readiness, live data — tested on the car |
 | Other Nissan / Infiniti 2002–2008 with K-line | The same should work: the protocols are standard (ISO 14230-4, ISO 9141-2). Tried it? Open an [issue](https://github.com/ivan-zhuravlev/Shindan/issues) with an exchange log |
 | 2009+ cars (CAN) | Not supported |
 

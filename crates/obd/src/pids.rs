@@ -187,6 +187,35 @@ pub fn params_of(pid: u8, layout: O2Layout) -> Vec<Param> {
     all_params(layout).into_iter().filter(|p| p.pid == pid).collect()
 }
 
+/// Data bytes of a mode 01 / 02 PID (SAE J1979), where this program knows them. Needed to find
+/// the end of an ISO 9141-2 answer, which has no length byte (K-7).
+pub fn pid_len(pid: u8) -> Option<usize> {
+    Some(match pid {
+        p if p % 0x20 == 0 => 4,
+        0x01 | 0x41 => 4,
+        0x02 | 0x03 => 2,
+        0x04..=0x0B | 0x0D | 0x0E | 0x0F | 0x11 | 0x12 | 0x13 | 0x1C | 0x1D | 0x1E => 1,
+        0x0C | 0x10 | 0x14..=0x1B | 0x1F | 0x21 | 0x22 | 0x23 | 0x31 => 2,
+        0x2C..=0x30 | 0x33 | 0x45..=0x4C => 1,
+        0x3C..=0x3F | 0x42 | 0x43 | 0x44 => 2,
+        _ => return None,
+    })
+}
+
+/// Number of data bytes in an answer, from its first bytes (`None`: not known yet or unknown).
+/// ISO 9141-2 OBD answers (SAE J1979): `41 pid` + PID bytes; `42 pid frame` + PID bytes; `43`/`47`
+/// + 6 bytes (three codes, padded); `49 00|02|04|06 n` + 4 bytes; `7F sid code`.
+pub fn answer_len(data: &[u8]) -> Option<usize> {
+    match *data {
+        [0x7F, ..] => Some(3),
+        [0x41, pid, ..] => pid_len(pid).map(|n| 2 + n),
+        [0x42, pid, ..] => pid_len(pid).map(|n| 3 + n),
+        [0x43, ..] | [0x47, ..] => Some(7),
+        [0x49, 0x00 | 0x02 | 0x04 | 0x06, ..] => Some(7),
+        _ => None,
+    }
+}
+
 /// Decodes a "supported PIDs" answer (`00`, `20`, `40`, …): bit 7 of the first byte is PID base+1.
 pub fn supported_from_bitmap(base: u8, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

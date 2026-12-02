@@ -30,10 +30,16 @@ pub struct SimConfig {
     /// PID 01 bytes C and D are derived from `monitors_*`; A from the stored codes.
     pub monitors_supported: u8,
     pub monitors_incomplete: u8,
+    /// PID 01 exactly as given, instead of building it from the codes and monitors above.
+    pub readiness: Option<[u8; 4]>,
     pub vin: Option<String>,
-    pub calid: Option<String>,
+    /// Calibration IDs (16 bytes each, zero padded) and their CVNs.
+    pub calids: Vec<String>,
+    pub cvns: Vec<[u8; 4]>,
     /// Answer timing (P2) and the pause between several answer messages.
     pub p2: Duration,
+    /// Pause between the bytes of one answer (P1). Real ECUs are slower than the line.
+    pub p1: Duration,
 }
 
 impl SimConfig {
@@ -57,9 +63,12 @@ impl SimConfig {
             // Catalyst, EVAP, O2 sensor, O2 heater supported; EVAP incomplete.
             monitors_supported: 0b0110_0101,
             monitors_incomplete: 0b0000_0100,
+            readiness: None,
             vin: Some("JNRAS08U00X000000".into()),
-            calid: Some("SIMULATOR-0001".into()),
+            calids: vec!["SIMULATOR-0001".into()],
+            cvns: vec![[0x12, 0x34, 0xAB, 0xCD]],
             p2: Duration::from_millis(30),
+            p1: Duration::ZERO,
         }
     }
 
@@ -68,6 +77,33 @@ impl SimConfig {
         SimConfig {
             protocol: Protocol::Iso9141,
             key_bytes: [0x08, 0x08],
+            ..Self::demo()
+        }
+    }
+
+    /// What the engine ECU of an Infiniti FX35 S50 2003 (VQ35DE) showed on 2026-12-02
+    /// (`fixtures/fx35/2026-12-02`): ISO 9141-2 only, key bytes `08 08`, address `10`, these PIDs,
+    /// no VIN, two calibration IDs, answer bytes 16 ms apart. The engine values stay the
+    /// simulator's own; CVNs were not read, so the simulator reports none.
+    pub fn fx35_2003() -> Self {
+        SimConfig {
+            protocol: Protocol::Iso9141,
+            key_bytes: [0x08, 0x08],
+            supported: [
+                0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x13,
+                0x14, 0x15, 0x18, 0x19, 0x1C, 0x21,
+            ]
+            .into_iter()
+            .collect(),
+            stored: vec![],
+            pending: vec![],
+            freeze_dtc: None,
+            readiness: Some([0x02, 0x06, 0x64, 0x20]),
+            vin: None,
+            calids: vec!["1CG071".into(), "RX1001".into()],
+            cvns: vec![],
+            // Bytes arrived 16 ms apart, one or two at a time (the cable's USB latency).
+            p1: Duration::from_millis(16),
             ..Self::demo()
         }
     }
@@ -90,6 +126,8 @@ pub struct Faults {
     pub bad_checksum: bool,
     /// Never answer anything.
     pub silent: bool,
+    /// Stop for 150 ms after the first byte of the next answer, then go on.
+    pub stall: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,8 +150,10 @@ pub struct SimEcu {
     baud: u32,
     /// Line level changes made by the tester: (time, low).
     edges: Vec<(Duration, bool)>,
-    /// Bytes for the tester, each with the pause before it.
+    /// Bytes for the tester, each with the pause before it (zero: already arrived).
     rx: VecDeque<(Duration, u8)>,
+    /// The tester wrote while the ECU was still sending: its message is lost.
+    garbled: bool,
     /// Bytes from the tester not yet understood, and when the first of them arrived.
     tx: Vec<u8>,
     tx_start: Duration,
@@ -136,6 +176,7 @@ impl SimEcu {
             baud: BAUD,
             edges: Vec::new(),
             rx: VecDeque::new(),
+            garbled: false,
             tx: Vec::new(),
             tx_start: Duration::ZERO,
             state: State::Idle,
@@ -203,9 +244,14 @@ impl SimEcu {
                 self.faults.drop_byte = false;
                 m.remove(m.len() / 2);
             }
+            let stall = std::mem::take(&mut self.faults.stall);
             for (j, b) in m.into_iter().enumerate() {
                 // Every message starts after P2 (ISO 9141-2 needs the pause to separate them).
-                let gap = if j == 0 { self.cfg.p2 } else { Duration::ZERO };
+                let gap = match j {
+                    0 => self.cfg.p2,
+                    1 if stall => Duration::from_millis(150),
+                    _ => self.cfg.p1,
+                };
                 self.rx.push_back((gap, b));
             }
         }
@@ -262,8 +308,27 @@ impl SimEcu {
         self.state = State::AwaitInvertedKb2;
     }
 
+    /// Lets time pass: queued bytes arrive in order, each after its own pause.
+    fn advance(&mut self, d: Duration) {
+        self.now += d;
+        let mut left = d;
+        for (gap, _) in self.rx.iter_mut() {
+            if left.is_zero() {
+                break;
+            }
+            let take = (*gap).min(left);
+            *gap -= take;
+            left -= take;
+        }
+    }
+
     /// Takes complete messages out of `tx`.
     fn process(&mut self) {
+        if std::mem::take(&mut self.garbled) {
+            // Two senders at once: neither message survives.
+            self.tx.clear();
+            return;
+        }
         if self.state == State::AwaitInvertedKb2 {
             if let Some(&b) = self.tx.first() {
                 self.tx.remove(0);
@@ -379,6 +444,7 @@ impl SimEcu {
             }
         };
         Some(match pid {
+            0x01 if self.cfg.readiness.is_some() => self.cfg.readiness.map(Vec::from)?,
             0x01 => {
                 let a = (self.cfg.stored.len() as u8).min(0x7F)
                     | if self.cfg.stored.is_empty() { 0 } else { 0x80 };
@@ -441,9 +507,25 @@ impl SimEcu {
         out
     }
 
-    fn text_messages(info: u8, text: &str, len: usize) -> Vec<Vec<u8>> {
-        let mut bytes = vec![0u8; len.saturating_sub(text.len())];
-        bytes.extend(text.bytes().take(len));
+    /// VIN: 17 characters after 3 zero bytes (20 bytes, five messages).
+    fn vin_bytes(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0u8; 20usize.saturating_sub(text.len())];
+        bytes.extend(text.bytes().take(20));
+        bytes
+    }
+
+    /// Calibration IDs: 16 bytes each, zero padded at the end.
+    fn calid_bytes(ids: &[String]) -> Vec<u8> {
+        ids.iter()
+            .flat_map(|id| {
+                let mut b: Vec<u8> = id.bytes().take(16).collect();
+                b.resize(16, 0);
+                b
+            })
+            .collect()
+    }
+
+    fn info_messages(info: u8, bytes: &[u8]) -> Vec<Vec<u8>> {
         bytes
             .chunks(4)
             .enumerate()
@@ -517,8 +599,11 @@ impl SimEcu {
                 if self.cfg.vin.is_some() {
                     set.extend([0x01, 0x02]);
                 }
-                if self.cfg.calid.is_some() {
+                if !self.cfg.calids.is_empty() {
                     set.extend([0x03, 0x04]);
+                }
+                if !self.cfg.cvns.is_empty() {
+                    set.extend([0x05, 0x06]);
                 }
                 if set.is_empty() {
                     return vec![vec![0x7F, 0x09, 0x12]];
@@ -528,13 +613,13 @@ impl SimEcu {
                 vec![m]
             }
             [0x09, 0x02] => match &self.cfg.vin {
-                Some(v) => Self::text_messages(0x02, v, 20),
+                Some(v) => Self::info_messages(0x02, &Self::vin_bytes(v)),
                 None => vec![],
             },
-            [0x09, 0x04] => match &self.cfg.calid {
-                Some(c) => Self::text_messages(0x04, c, 16),
-                None => vec![],
-            },
+            [0x09, 0x04] if !self.cfg.calids.is_empty() => {
+                Self::info_messages(0x04, &Self::calid_bytes(&self.cfg.calids))
+            }
+            [0x09, 0x06] if !self.cfg.cvns.is_empty() => Self::info_messages(0x06, &self.cfg.cvns.concat()),
             [sid, ..] => vec![vec![0x7F, sid, 0x11]],
             [] => vec![],
         }
@@ -559,11 +644,17 @@ impl Link for SimEcu {
                 self.tx_start = self.now;
             }
             self.wire.push(b);
+            // Bytes still to come from the ECU: it is talking, and our byte collides with its.
+            let collision = self.rx.iter().any(|(gap, _)| !gap.is_zero());
+            if collision {
+                self.garbled = true;
+            }
             if self.cfg.echo {
-                self.rx.push_back((Duration::ZERO, b));
+                self.rx
+                    .push_back((Duration::ZERO, if collision { b ^ 0x5A } else { b }));
             }
             self.tx.push(b);
-            self.now += BYTE_TIME;
+            self.advance(BYTE_TIME);
         }
         Ok(())
     }
@@ -573,30 +664,30 @@ impl Link for SimEcu {
         // The tester reads only after its message is complete; its echo is already queued, so
         // the answer lands after it.
         self.process();
-        match self.rx.front_mut() {
+        match self.rx.front().copied() {
+            Some((gap, _)) if gap > timeout => {
+                self.advance(timeout);
+                Ok(None)
+            }
             Some((gap, b)) => {
-                if *gap > timeout {
-                    *gap -= timeout;
-                    self.now += timeout;
-                    Ok(None)
-                } else {
-                    self.now += *gap;
-                    let b = *b;
-                    self.rx.pop_front();
-                    self.now += BYTE_TIME;
-                    Ok(Some(b))
-                }
+                self.advance(gap);
+                self.rx.pop_front();
+                self.advance(BYTE_TIME);
+                Ok(Some(b))
             }
             None => {
-                self.now += timeout;
+                self.advance(timeout);
                 self.check_slow_init();
                 Ok(None)
             }
         }
     }
 
+    /// Drops what has arrived; bytes the ECU is still sending keep coming, as on a real line.
     fn discard_input(&mut self) -> io::Result<()> {
-        self.rx.clear();
+        while self.rx.front().is_some_and(|(gap, _)| gap.is_zero()) {
+            self.rx.pop_front();
+        }
         Ok(())
     }
 
@@ -617,6 +708,6 @@ impl Link for SimEcu {
     }
 
     fn sleep(&mut self, d: Duration) {
-        self.now += d;
+        self.advance(d);
     }
 }

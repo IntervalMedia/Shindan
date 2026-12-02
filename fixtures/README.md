@@ -1,5 +1,7 @@
 # Recordings from the car
 
-Each recording from a real car goes into a folder per car (`fixtures/fx35/`), with a line here:
-date, car, engine, ECU, conditions (cold/warm, idle/driving), what was connected, and the test that
-uses it. None yet: version 0.1 is tested against the simulator only.
+One folder per car and date, with a README: car, engine, cable, conditions, files, findings.
+
+| Folder | Car | What |
+|---|---|---|
+| [`fx35/2026-12-02`](fx35/2026-12-02) | Infiniti FX35 S50 2003, VQ35DE | First connection: protocol, PIDs, mode 09, idle live data |

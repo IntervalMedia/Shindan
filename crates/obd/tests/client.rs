@@ -142,16 +142,14 @@ fn codes_readiness_freeze_frame_and_ids() {
 
     assert_eq!(
         client.vehicle_info_supported().expect("09 00"),
-        BTreeSet::from([1, 2, 3, 4])
+        BTreeSet::from([1, 2, 3, 4, 5, 6])
     );
+    assert_eq!(client.vin().expect("vin")[&Some(0x10)], "JNRAS08U00X000000");
     assert_eq!(
-        client.vehicle_info_text(0x02).expect("vin")[&Some(0x10)],
-        "JNRAS08U00X000000"
+        client.calibration_ids().expect("calid")[&Some(0x10)],
+        vec!["SIMULATOR-0001"]
     );
-    assert_eq!(
-        client.vehicle_info_text(0x04).expect("calid")[&Some(0x10)],
-        "SIMULATOR-0001"
-    );
+    assert_eq!(client.cvns().expect("cvn")[&Some(0x10)], vec!["1234ABCD"]);
 }
 
 #[test]
@@ -197,8 +195,9 @@ fn full_scan(client: &mut Client<SimEcu>) {
     client.dtcs(true).expect("pending");
     client.freeze_frame().expect("freeze frame");
     client.vehicle_info_supported().expect("09 00");
-    client.vehicle_info_text(0x02).expect("vin");
-    client.vehicle_info_text(0x04).expect("calid");
+    client.vin().expect("vin");
+    client.calibration_ids().expect("calid");
+    client.cvns().expect("cvn");
 }
 
 #[test]
@@ -289,4 +288,75 @@ fn no_echo_and_no_answer_points_at_the_cable() {
         }
         other => panic!("{:?}", other.err()),
     }
+}
+
+// --- What the FX35 2003 showed on the first run (fixtures/fx35/2026-12-02) ---------------------
+
+fn fx35() -> Client<SimEcu> {
+    // A short end-of-message silence on purpose: answers must end by their known length (K-7),
+    // not by a pause that USB delays can fake.
+    let timing = Timing {
+        iso9141_end: Duration::from_millis(5),
+        ..Timing::default()
+    };
+    let (client, s) =
+        Client::connect(SimEcu::new(SimConfig::fx35_2003()), &ALL, Wake::Break, timing).expect("connect");
+    assert_eq!(s.protocol, Protocol::Iso9141);
+    assert_eq!(s.key_bytes, [0x08, 0x08]);
+    client
+}
+
+#[test]
+fn fx35_load_answer_is_not_cut_short() {
+    // `48 6B 10 41 04` adds up to its own last byte: the old end-of-message rule stopped there
+    // whenever the ECU paused between bytes, and the rest (`4A 52`) became a "2 bytes" error.
+    let mut client = fx35();
+    for _ in 0..5 {
+        let a = client.current(0x04).expect("load");
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].data.len(), 1, "{:02X?}", a[0].data);
+    }
+    let sim = client.into_link();
+    let sent = sim
+        .received
+        .iter()
+        .filter(|p| p.as_slice() == [0x01, 0x04])
+        .count();
+    assert_eq!(sent, 5, "every request answered the first time");
+}
+
+#[test]
+fn fx35_two_calibration_ids_and_no_vin() {
+    let mut client = fx35();
+    assert_eq!(
+        client.vehicle_info_supported().expect("09 00"),
+        BTreeSet::from([3, 4])
+    );
+    assert_eq!(
+        client.calibration_ids().expect("calid")[&Some(0x10)],
+        vec!["1CG071", "RX1001"]
+    );
+}
+
+#[test]
+fn fx35_full_scan_has_no_errors() {
+    let mut client = fx35();
+    full_scan(&mut client);
+    let r = client.readiness().expect("readiness");
+    let (_, r) = &r[0];
+    // As the ECU reports it (PID 01 = 02 06 64 20); see docs/protocol.md §9.
+    assert!(!r.mil);
+    assert_eq!(r.dtc_count, 2);
+}
+
+#[test]
+fn never_talks_over_an_ecu_that_is_still_answering() {
+    // The ECU stops for 150 ms inside an answer: the first exchange fails, and the retry must wait
+    // until the line is quiet instead of colliding with the rest of the answer.
+    let mut client = fx35();
+    client.link_mut().faults.stall = true;
+    let ids = client.calibration_ids().expect("retried");
+    assert_eq!(ids[&Some(0x10)], vec!["1CG071", "RX1001"]);
+    // The next request starts cleanly.
+    assert!(client.dtcs(false).expect("codes")[&Some(0x10)].is_empty());
 }
