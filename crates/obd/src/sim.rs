@@ -55,6 +55,8 @@ pub struct ConsultSim {
     pub ecu_id: String,
     /// Local identifiers that answer `21 xx`.
     pub local_ids: BTreeSet<u8>,
+    /// Common identifiers that answer `22 hh ll` (made up).
+    pub cids: BTreeSet<u16>,
 }
 
 impl SimConfig {
@@ -88,6 +90,7 @@ impl SimConfig {
                 key_bytes: [0xEA, 0x8F],
                 ecu_id: "SIM01".into(),
                 local_ids: [0x01, 0x02, 0x10].into_iter().collect(),
+                cids: [0x1101, 0x130D].into_iter().collect(),
             }),
             refuse_clear: false,
         }
@@ -623,6 +626,11 @@ impl SimEcu {
                 m.extend(rpm);
                 m.extend(ect);
                 m.push(id);
+                vec![m]
+            }
+            [0x22, hi, lo] if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) => {
+                let mut m = vec![0x62, hi, lo];
+                m.extend(self.engine(0x0C).unwrap_or_default());
                 vec![m]
             }
             [0x82] => vec![vec![0xC2]],

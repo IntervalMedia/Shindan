@@ -194,7 +194,7 @@ What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules abo
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-6) was approved by the owner on 2026-12-02 and is on the allow-list
+Stage 3. The probe below (C-1…C-6) and the CID probe (C-7, §11.4) were approved by the owner on 2026-12-02 and is on the allow-list
 (`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
 checks every byte it sends.
 
@@ -259,13 +259,15 @@ then read with `21 81 04 01` [RRFORUM][PCCAR]; a tool also checks service `22`
 (readDataByCommonIdentifier, ISO 14230-3) with `22 11 00` first [RRFORUM]. Seen CIDs: `1101`,
 `130D` (engine), `1500` (refused by an ABS unit). What each CID means is not in those sources.
 
-**Draft, not on the allow-list, awaiting approval:**
+**Approved 2026-12-02, on the allow-list since 0.6.0:**
 
 | # | Bytes | What for | Source |
 |---|---|---|---|
 | C-7 | `22 10 00`…`22 15 FF`, each once | Which CIDs the ECM answers directly, and their length. Pure read (ISO 14230-3) | [RRFORUM][14230-3] |
 
 About 1536 requests, three to four minutes; a separate button, so the short probe stays short.
+The CIDs that answer are read twice more in the same session, so values that move show in one
+report. In the report, a run of the same refusal is one line with its range and count.
 Meanings come only from a match with OBD values read at the same moment, or with the CONSULT-II
 data monitor list [EC p. EC-127…134], tried at idle and at 2000–2500 rpm. If `22` is refused,
 the next draft is `AC 81 02 hh ll` + `21 81 04 01`, which makes the ECU remember identifier `81` in

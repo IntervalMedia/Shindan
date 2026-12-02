@@ -35,6 +35,8 @@ pub enum ConsultRequest {
     LocalData(u8),
     /// `21 xx 04 01`: the same in the form nisprog uses on Nissan ECMs (C-6) [NISPROG].
     LocalDataNissan(u8),
+    /// `22 hh ll`: one common identifier, `1000`…`15FF` (C-7) [RRFORUM].
+    CommonData(u16),
     /// `82`: end the session.
     Stop,
 }
@@ -46,6 +48,7 @@ impl ConsultRequest {
             ConsultRequest::Identification(x) => vec![0x1A, x],
             ConsultRequest::LocalData(x) => vec![0x21, x],
             ConsultRequest::LocalDataNissan(x) => vec![0x21, x, 0x04, 0x01],
+            ConsultRequest::CommonData(x) => vec![0x22, (x >> 8) as u8, x as u8],
             ConsultRequest::Stop => vec![0x82],
         }
     }
@@ -56,7 +59,7 @@ impl ConsultRequest {
 pub fn is_allowed(payload: &[u8]) -> bool {
     matches!(
         payload,
-        [0x81] | [0x1A, 0x80..=0x9F] | [0x21, _] | [0x21, _, 0x04, 0x01] | [0x82]
+        [0x81] | [0x1A, 0x80..=0x9F] | [0x21, _] | [0x21, _, 0x04, 0x01] | [0x22, 0x10..=0x15, _] | [0x82]
     )
 }
 
@@ -120,7 +123,24 @@ impl Probe {
             .collect()
     }
 
-    /// The report file: one line per request, bytes in hex.
+    /// Common identifiers that gave a positive answer (each once).
+    pub fn cids(&self) -> Vec<u16> {
+        let mut out: Vec<u16> = self
+            .entries
+            .iter()
+            .filter_map(|e| match (&e.request[..], &e.reply) {
+                ([0x22, hi, lo], Reply::Positive(_)) => Some(u16::from(*hi) << 8 | u16::from(*lo)),
+                _ => None,
+            })
+            .collect();
+        out.dedup();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The report file: one line per request, bytes in hex. Runs of the same refusal (or silence)
+    /// in a row are one line with their range and count.
     pub fn to_text(&self) -> String {
         let mut s = String::new();
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ");
@@ -139,25 +159,74 @@ impl Probe {
                 }
             }
         }
-        for e in &self.entries {
-            let reply = match &e.reply {
-                Reply::Positive(d) => hex(d),
-                Reply::Negative(c) => format!("7F {:02X} {c:02X} (refused)", e.request[0]),
-                Reply::Silent => "no answer".into(),
-                Reply::Failed(why) => format!("failed: {why}"),
-            };
-            let _ = writeln!(s, "{} -> {reply}", hex(&e.request));
+        let text = |e: &Entry| match &e.reply {
+            Reply::Positive(d) => hex(d),
+            Reply::Negative(c) => format!("7F {:02X} {c:02X} (refused)", e.request[0]),
+            Reply::Silent => "no answer".into(),
+            Reply::Failed(why) => format!("failed: {why}"),
+        };
+        let same = |a: &Entry, b: &Entry| {
+            !matches!(a.reply, Reply::Positive(_) | Reply::Failed(_))
+                && a.reply == b.reply
+                && a.request.len() == b.request.len()
+                && a.request[0] == b.request[0]
+        };
+        let mut i = 0;
+        while i < self.entries.len() {
+            let first = &self.entries[i];
+            let mut j = i + 1;
+            while j < self.entries.len() && same(first, &self.entries[j]) {
+                j += 1;
+            }
+            if j - i > 2 {
+                let last = &self.entries[j - 1];
+                let _ = writeln!(
+                    s,
+                    "{} … {} -> {} (×{})",
+                    hex(&first.request),
+                    hex(&last.request),
+                    text(first),
+                    j - i
+                );
+            } else {
+                for e in &self.entries[i..j] {
+                    let _ = writeln!(s, "{} -> {}", hex(&e.request), text(e));
+                }
+            }
+            i = j;
         }
         s
     }
 }
 
-/// Runs the probe (§11.1) on a bus whose OBD session, if any, is given up: wakes the ECM by its
-/// own address (tester `FC`, then `F1`), reads the identification and every local identifier once,
-/// and ends the session. `progress(done, total)` is called after each request.
+/// Which probe to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// C-1…C-6: identification and every local identifier, about a minute and a half.
+    Short,
+    /// C-7: common identifiers `1000`…`15FF`, three to four minutes. The ones that answer are
+    /// read twice more, so values that move show it in one report.
+    Cids,
+}
+
+/// Common identifiers of C-7.
+pub const CIDS: std::ops::RangeInclusive<u16> = 0x1000..=0x15FF;
+
+/// Runs a probe (§11) on a bus whose OBD session, if any, is given up: wakes the ECM by its own
+/// address (tester `FC`, then `F1`), sends the requests of `kind` once each, and ends the session.
+/// `progress(done, total)` is called after each request.
 pub fn probe<L: Link>(
     bus: &mut Bus<L>,
     wake: Wake,
+    progress: &mut dyn FnMut(usize, usize),
+) -> kline::Result<Probe> {
+    probe_kind(bus, wake, Kind::Short, progress)
+}
+
+pub fn probe_kind<L: Link>(
+    bus: &mut Bus<L>,
+    wake: Wake,
+    kind: Kind,
     progress: &mut dyn FnMut(usize, usize),
 ) -> kline::Result<Probe> {
     let mut out = Probe::default();
@@ -182,33 +251,59 @@ pub fn probe<L: Link>(
         return Ok(out);
     }
     let mut list = vec![ConsultRequest::EcuId];
-    list.extend(
-        (0x80..=0x9F)
-            .filter(|&x| x != 0x81)
-            .map(ConsultRequest::Identification),
-    );
-    list.extend((0x00..=0xFF).map(ConsultRequest::LocalData));
-    list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
-    list.push(ConsultRequest::Stop);
-    let total = list.len();
-    for (i, r) in list.into_iter().enumerate() {
-        let payload = r.payload();
-        if !is_allowed(&payload) {
-            return Err(Error::Framing(format!("refused to send {payload:02X?}")));
+    match kind {
+        Kind::Short => {
+            list.extend(
+                (0x80..=0x9F)
+                    .filter(|&x| x != 0x81)
+                    .map(ConsultRequest::Identification),
+            );
+            list.extend((0x00..=0xFF).map(ConsultRequest::LocalData));
+            list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
-        let reply = match exchange(bus, &payload) {
-            Ok(reply) => reply,
-            Err(e @ Error::Io(_)) => return Err(e),
-            Err(e) => Reply::Failed(e.to_string()),
-        };
-        out.entries.push(Entry {
-            request: payload,
-            reply,
-        });
-        progress(i + 1, total);
+        Kind::Cids => list.extend(CIDS.map(ConsultRequest::CommonData)),
     }
+    let total = list.len() + 1;
+    let mut done = 0;
+    let mut answered = Vec::new();
+    for r in list {
+        let positive = send(bus, &mut out, r)?;
+        if positive && matches!(r, ConsultRequest::CommonData(_)) {
+            answered.push(r);
+        }
+        done += 1;
+        progress(done, total);
+    }
+    // Answered CIDs twice more: whether they move shows in the same report.
+    let total = total + answered.len() * 2;
+    for r in answered.iter().chain(answered.iter()) {
+        send(bus, &mut out, *r)?;
+        done += 1;
+        progress(done, total);
+    }
+    send(bus, &mut out, ConsultRequest::Stop)?;
+    progress(total, total);
     bus.close();
     Ok(out)
+}
+
+/// One request of the probe; true if the answer was positive.
+fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline::Result<bool> {
+    let payload = r.payload();
+    if !is_allowed(&payload) {
+        return Err(Error::Framing(format!("refused to send {payload:02X?}")));
+    }
+    let reply = match exchange(bus, &payload) {
+        Ok(reply) => reply,
+        Err(e @ Error::Io(_)) => return Err(e),
+        Err(e) => Reply::Failed(e.to_string()),
+    };
+    let positive = matches!(reply, Reply::Positive(_));
+    out.entries.push(Entry {
+        request: payload,
+        reply,
+    });
+    Ok(positive)
 }
 
 /// One request to the ECM; a garbled exchange is repeated once (every request here only reads).
@@ -243,6 +338,8 @@ mod tests {
             &[0x21, 0x00],
             &[0x21, 0xFF],
             &[0x21, 0x81, 0x04, 0x01],
+            &[0x22, 0x10, 0x00],
+            &[0x22, 0x15, 0xFF],
             &[0x82],
         ] {
             assert!(is_allowed(ok), "{ok:02X?}");
@@ -253,6 +350,10 @@ mod tests {
             &[0x14, 0xFF, 0x00], // clear codes
             &[0x1A, 0x7F],
             &[0x1A, 0xA0],
+            &[0x22, 0x0F, 0xFF],
+            &[0x22, 0x16, 0x00],
+            &[0x22, 0x11],
+            &[0x22, 0x11, 0x01, 0x00],
             &[0x21, 0x81, 0x04],
             &[0x21, 0x81, 0x04, 0x02],
             &[0x21, 0x81, 0x00, 0x00, 0x00],

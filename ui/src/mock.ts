@@ -184,12 +184,14 @@ export const mockBackend: Backend = {
     };
     return { ecus: [{ address: 0x10, refused: null }], codes: cleared };
   },
-  consultProbe: async () => {
+  consultProbe: async (kind) => {
     for (let done = 0; done <= 290; done += 10) {
       listeners.probe.forEach((f) => f({ done, total: 290 }));
       await wait(60);
     }
-    return { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3 };
+    return kind === "cids"
+      ? { file: "2026-12-01 12-10-00 CID.txt", answered: true, ecuId: "SIM01", localIds: 0, cids: 2 }
+      : { file: "2026-12-01 12-05-00.txt", answered: true, ecuId: "SIM01", localIds: 3, cids: 0 };
   },
   onProbeProgress: (f) => {
     listeners.probe.add(f);

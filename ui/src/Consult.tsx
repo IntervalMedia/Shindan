@@ -13,23 +13,23 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<"short" | "cids" | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async () => {
+  const run = async (kind: "short" | "cids") => {
     onError(null);
     setResult(null);
     setProgress(null);
-    setRunning(true);
+    setRunning(kind);
     try {
-      setResult(await backend.consultProbe());
+      setResult(await backend.consultProbe(kind));
     } catch (e) {
       onError(asUiError(e));
     } finally {
-      setRunning(false);
+      setRunning(null);
     }
   };
 
@@ -45,8 +45,11 @@ export function Consult({ t, live, onError }: Props) {
       </ul>
       <p className="fine">{t.consult.safe}</p>
       <div className="panel-bar">
-        <button className="primary" onClick={run} disabled={running || live}>
-          {running ? t.consult.running : t.consult.run}
+        <button className="primary" onClick={() => run("short")} disabled={!!running || live}>
+          {running === "short" ? t.consult.running : t.consult.run}
+        </button>
+        <button className="secondary" onClick={() => run("cids")} disabled={!!running || live} title={t.consult.cidHint}>
+          {running === "cids" ? t.consult.running : t.consult.runCids}
         </button>
         {live && <span className="muted">{t.consult.stopLive}</span>}
         {running && (
@@ -60,7 +63,13 @@ export function Consult({ t, live, onError }: Props) {
       </div>
       {result && (
         <div className={`consult-result ${result.answered ? "ok" : ""}`} role="status">
-          <b>{result.answered ? t.consult.answered(result.ecuId, result.localIds) : t.consult.silent}</b>
+          <b>
+            {!result.answered
+              ? t.consult.silent
+              : result.file.includes("CID")
+                ? t.consult.answeredCids(result.ecuId, result.cids)
+                : t.consult.answered(result.ecuId, result.localIds)}
+          </b>
           <p>{t.consult.saved(result.file)}</p>
           <button className="link" onClick={() => backend.openFolder("consult")}>
             {t.consult.openFolder}

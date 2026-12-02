@@ -130,6 +130,7 @@ export interface ProbeInfo {
   answered: boolean;
   ecuId: string | null;
   localIds: number;
+  cids: number;
 }
 
 export interface LinkEvent {
@@ -165,7 +166,7 @@ export interface Backend {
   /// Mode 04, only after the user confirmed.
   clearCodes(): Promise<ClearInfo>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
-  consultProbe(): Promise<ProbeInfo>;
+  consultProbe(kind: "short" | "cids"): Promise<ProbeInfo>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
   startLive(pids: number[], record: boolean): Promise<string | null>;
   stopLive(): Promise<string | null>;
@@ -206,7 +207,7 @@ const tauriBackend: Backend = {
   disconnect: () => invoke("disconnect"),
   readCodes: () => invoke("read_codes"),
   clearCodes: () => invoke("clear_codes"),
-  consultProbe: () => invoke("consult_probe"),
+  consultProbe: (kind) => invoke("consult_probe", { kind }),
   onProbeProgress: (f) => sub("probe-progress", f),
   startLive: (pids, record) => invoke("start_live", { options: { pids, record } }),
   stopLive: () => invoke("stop_live"),

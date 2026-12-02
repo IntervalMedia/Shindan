@@ -459,7 +459,9 @@ fn consult_probe_sends_only_its_list_and_obd_comes_back() {
             probe.to_text()
         );
         assert!(
-            probe.to_text().contains("21 10 -> 7F 21 12"),
+            probe
+                .to_text()
+                .contains("21 00 … 21 FF -> 7F 21 12 (refused) (×256)"),
             "{}",
             probe.to_text()
         );
@@ -504,4 +506,36 @@ fn ecu_id_as_the_fx35_ecm_sends_it() {
         }],
     };
     assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
+}
+
+#[test]
+fn cid_probe_reads_the_answered_ones_three_times() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let mut last = (0, 0);
+    let probe = consult::probe_kind(client.bus_mut(), Wake::Break, consult::Kind::Cids, &mut |d, t| {
+        last = (d, t)
+    })
+    .expect("probe");
+    assert_eq!(last.0, last.1);
+    assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
+    let reads = |cid: [u8; 2]| {
+        probe
+            .entries
+            .iter()
+            .filter(|e| e.request == [0x22, cid[0], cid[1]])
+            .count()
+    };
+    assert_eq!(reads([0x11, 0x01]), 3);
+    assert_eq!(reads([0x10, 0x00]), 1);
+    let text = probe.to_text();
+    assert!(
+        text.contains("22 10 00 … 22 11 00 -> 7F 22 12 (refused) (×257)"),
+        "{text}"
+    );
+    assert!(text.contains("22 11 01 -> 62 11 01"), "{text}");
+    for p in &client.link_mut().received[before..] {
+        assert!(consult::is_allowed(p), "sent {p:02X?}");
+    }
 }

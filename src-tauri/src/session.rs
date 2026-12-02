@@ -87,7 +87,7 @@ enum Cmd {
     StopLive(Sender<Option<String>>),
     Mark(String, Sender<CmdResult<u64>>),
     ClearCodes(Sender<CmdResult<ClearInfo>>),
-    Probe(Sender<CmdResult<ProbeInfo>>),
+    Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
     Close(Sender<Option<String>>),
 }
 
@@ -597,6 +597,8 @@ pub struct ProbeInfo {
     ecu_id: Option<String>,
     /// Local identifiers that answered.
     local_ids: usize,
+    /// Common identifiers that answered (C-7).
+    cids: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -606,9 +608,15 @@ struct ProbeProgress {
     total: usize,
 }
 
+/// `kind`: "short" (C-1…C-6) or "cids" (C-7).
 #[tauri::command]
-pub async fn consult_probe(state: State<'_, AppState>) -> CmdResult<ProbeInfo> {
-    ask(state, Cmd::Probe).await?
+pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
+    let kind = if kind == "cids" {
+        consult::Kind::Cids
+    } else {
+        consult::Kind::Short
+    };
+    ask(state, move |reply| Cmd::Probe(kind, reply)).await?
 }
 
 /// OBD values right before the probe, to match Consult II bytes against later.
@@ -616,9 +624,13 @@ const SNAPSHOT_PIDS: [u8; 14] = [
     0x0C, 0x0D, 0x05, 0x0F, 0x10, 0x11, 0x04, 0x0E, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15,
 ];
 
-fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ProbeInfo> {
+fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
+    let what = match kind {
+        consult::Kind::Short => "probe",
+        consult::Kind::Cids => "CID probe",
+    };
     let mut text = format!(
-        "Shindan {} - Consult II probe (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
+        "Shindan {} - Consult II {what} (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
         env!("CARGO_PKG_VERSION"),
         Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         ctx.info.protocol,
@@ -644,9 +656,9 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ProbeI
             text.push_str(&format!("  01 {pid:02X}: {hex}  ({values})\r\n"));
         }
     }
-    applog::write("Consult II probe: start");
+    applog::write(&format!("Consult II {what}: start"));
     let app = ctx.app.clone();
-    let probe = consult::probe(client.bus_mut(), ctx.wake, &mut |done, total| {
+    let probe = consult::probe_kind(client.bus_mut(), ctx.wake, kind, &mut |done, total| {
         let _ = app.emit("probe-progress", ProbeProgress { done, total });
     });
     // OBD comes back the way it was opened, whatever the probe did.
@@ -664,17 +676,22 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ProbeI
     let probe = probe?;
     text.push_str("\r\nConsult II:\r\n");
     text.push_str(&probe.to_text().replace('\n', "\r\n"));
-    let name = format!("{}.txt", Local::now().format("%Y-%m-%d %H-%M-%S"));
+    let name = format!(
+        "{}{}.txt",
+        Local::now().format("%Y-%m-%d %H-%M-%S"),
+        if kind == consult::Kind::Cids { " CID" } else { "" }
+    );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
     std::fs::write(&path, text).map_err(|e| ui_error("files", e.to_string()))?;
     applog::write(&format!(
-        "Consult II probe: {}, {} local ids, report {name}; OBD {}",
+        "Consult II {what}: {}, {} local ids, {} CIDs, report {name}; OBD {}",
         if probe.tester.is_some() {
             "answered"
         } else {
             "no answer"
         },
         probe.local_ids().len(),
+        probe.cids().len(),
         if back { "back" } else { "not back" }
     ));
     if !back {
@@ -685,6 +702,7 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ProbeI
         answered: probe.tester.is_some(),
         ecu_id: probe.ecu_id(),
         local_ids: probe.local_ids().len(),
+        cids: probe.cids().len(),
     })
 }
 
@@ -801,7 +819,7 @@ fn restore<L: Link>(
                 Cmd::ClearCodes(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
-                Cmd::Probe(reply) => {
+                Cmd::Probe(_, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
             }
@@ -999,11 +1017,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
             }
-            Some(Cmd::Probe(reply)) => {
+            Some(Cmd::Probe(kind, reply)) => {
                 let r = if live.is_some() {
                     Err(ui_error("busy", "live data is running"))
                 } else {
-                    run_probe(&mut client, &ctx)
+                    run_probe(&mut client, &ctx, kind)
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;
