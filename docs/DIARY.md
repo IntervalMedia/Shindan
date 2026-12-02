@@ -64,3 +64,30 @@ Consult II is there, but `21 xx` alone reads nothing. Code `12` is about the req
 not an unknown service (that would be `11`). Next: C-6, the four-byte form `21 xx 04 01`
 (`docs/protocol.md` §11, added in 0.5.0). The ECU ID was cut to "CG071" in 0.3.0 (it has no echo of
 `81`); fixed in 0.4.0.
+
+## 2026-12-02, evening — C-6 (0.5.0)
+
+Three probes: warming up (860 rpm, coolant 59 °C), idle (710 rpm, 67 °C), held at about 1840 rpm
+in P (68 °C).
+
+- First probe of the day: every short `21 xx` refused with `7F 21 12` as before; the four-byte
+  `21 00 04 01`…`21 05 04 01` answered, everything above refused.
+- Second and third probes, new sessions: now the short `21 00`…`21 05` answered as well, with the
+  same data. The first `21 xx 04 01` seems to have changed something in the ECU that outlived the
+  session (unconfirmed; the next ignition cycle will tell).
+- The answers did not change with engine speed or temperature:
+
+| Identifier | Data (4 bytes) |
+|---|---|
+| `00` | `80 00 00 00` |
+| `01` | `01 1B 00 00` |
+| `02`…`05` | `00 00 00 00` |
+
+So these six are not live values. Live values on Nissan ECMs of these years are reached by a
+two-byte common identifier (CID): either read directly with `22 hh ll`, or put into identifier `81`
+with the Nissan service `AC 81 02 hh ll` and read with `21 81 04 01` (logs from other people,
+`docs/protocol.md` §11.4). Next: a CID probe, after its own specification and approval.
+
+The session ended with "port error: access denied" while idle: Windows lost the COM port (cable
+pulled out or USB reset). The app gave up at once, as designed for a missing port; it also wrote a
+misleading "live data stopped" line, fixed in the next version.

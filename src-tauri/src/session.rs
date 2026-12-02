@@ -828,9 +828,12 @@ fn restore<L: Link>(
     let secs = start.elapsed().as_secs();
     applog::write(&format!("link not restored within {secs} s"));
     emit("gaveUp", secs);
-    let file = live.take().and_then(Live::finish);
-    log_finished(&file);
-    let _ = ctx.app.emit("live-ended", EndedEvent { error: None, file });
+    // Only when live data was running: otherwise there is nothing to stop.
+    if let Some(l) = live.take() {
+        let file = l.finish();
+        log_finished(&file);
+        let _ = ctx.app.emit("live-ended", EndedEvent { error: None, file });
+    }
     let _ = ctx.app.emit("connection-lost", ());
     Restore::GaveUp
 }

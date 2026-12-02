@@ -36,6 +36,13 @@ Sources:
   EC-123…EC-134 (CONSULT-II functions and data monitor), EC-125 (CONSULT-II converter), EC-135/136
   (generic scan tool: ISO 9141, modes), EC-138 (reference values), EC-144 (specification values).
   The manual's text is not copied into this repository.
+- **[RRFORUM]** RomRaider forum, "Logger - Error When Attempting to Log TCM or ABS Module" (2022):
+  logs of a Nissan K-line session — `81 10 FC 81` answered `C1 5D 8F`, then `1A 81`, `1A 80`,
+  `22 11 00` (checking support of service `22`), `AC 81 02 13 0D` answered `EC 81`, then
+  `21 81 04 01` answered `61 81` + data; an ABS unit refused CID `1500`.
+- **[PCCAR]** pccar.ru forum, "Автомобильные протоколы и их получение", page 2: a Nissan session log —
+  `81 10 FC 81` answered `C1 5D 8F` (the same key bytes as our FX35), `AC 81 02 11 01` answered
+  `EC 81`, then `21 81 04 01` answered `61 81` + one byte, repeated.
 - **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `docs/DIARY.md`.
 
 ## 1. Physical link
@@ -239,3 +246,28 @@ and the owner's approval.
 The ECM answers the physical fast init from `FC` (key bytes `5D 8F`) and `1A 81` (its ID, the same
 text as the OBD calibration ID), but refuses every `21 00`…`21 FF` with `7F 21 12`: invalid
 format, not an unknown service. Hence C-6. Details in `docs/DIARY.md`.
+
+### 11.4 C-6 and what comes next
+
+C-6 on the FX35: identifiers `00`…`05` answer four bytes that do not change with engine speed or
+temperature; everything above `05` is refused (`docs/DIARY.md`, evening of 2026-12-02). They are
+not live values.
+
+Other people's logs of Nissan ECMs of these years show how live values are read: by a two-byte
+common identifier (CID), put into identifier `81` with the Nissan service `AC` and field type `02`,
+then read with `21 81 04 01` [RRFORUM][PCCAR]; a tool also checks service `22`
+(readDataByCommonIdentifier, ISO 14230-3) with `22 11 00` first [RRFORUM]. Seen CIDs: `1101`,
+`130D` (engine), `1500` (refused by an ABS unit). What each CID means is not in those sources.
+
+**Draft, not on the allow-list, awaiting approval:**
+
+| # | Bytes | What for | Source |
+|---|---|---|---|
+| C-7 | `22 10 00`…`22 15 FF`, each once | Which CIDs the ECM answers directly, and their length. Pure read (ISO 14230-3) | [RRFORUM][14230-3] |
+
+About 1536 requests, three to four minutes; a separate button, so the short probe stays short.
+Meanings come only from a match with OBD values read at the same moment, or with the CONSULT-II
+data monitor list [EC p. EC-127…134], tried at idle and at 2000–2500 rpm. If `22` is refused,
+the next draft is `AC 81 02 hh ll` + `21 81 04 01`, which makes the ECU remember identifier `81` in
+its RAM until the session ends: not a write to its memory, but not a pure read either, so it gets
+its own approval.
