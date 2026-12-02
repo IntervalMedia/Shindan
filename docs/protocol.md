@@ -273,3 +273,24 @@ data monitor list [EC p. EC-127…134], tried at idle and at 2000–2500 rpm. If
 the next draft is `AC 81 02 hh ll` + `21 81 04 01`, which makes the ECU remember identifier `81` in
 its RAM until the session ends: not a write to its memory, but not a pure read either, so it gets
 its own approval.
+
+### 11.5 C-7 and the `AC` route
+
+C-7 on the FX35: all 1536 CIDs refused with `7F 22 12`, at idle and at 1600 rpm (`docs/DIARY.md`).
+What is left is the way the logs show [RRFORUM][PCCAR]: put a CID into identifier `81` with the
+Nissan service `AC`, field type `02`, then read `21 81 04 01`.
+
+`AC` is not a pure read: the ECU keeps the definition of identifier `81` in its RAM (until the
+session ends or the ignition goes off, **unconfirmed**). It writes nothing to the ECU's memory and
+moves nothing in the car. Field type `83` (a memory address [NISPROG]) stays forbidden: it reads
+memory by address, which needs a ROM map we do not have.
+
+**Draft, not on the allow-list, awaiting approval:**
+
+| # | Bytes | What for | Source |
+|---|---|---|---|
+| C-8 | `AC 81 02 hh ll` for `hh ll` = `1000`…`15FF`, one at a time; after each accepted (`EC 81`) one `21 81 04 01` | Which CIDs the ECM gives through identifier `81`, and their length | [RRFORUM][PCCAR] |
+
+Only identifier `81`, only field type `02`, one CID per definition, nothing else in the `AC`
+message. A refused definition is skipped. The answered CIDs are read twice more (define again,
+read), as in C-7. About 1536 definitions, six to eight minutes; the session ends with `82`.

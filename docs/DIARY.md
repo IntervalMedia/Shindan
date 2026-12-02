@@ -91,3 +91,10 @@ with the Nissan service `AC 81 02 hh ll` and read with `21 81 04 01` (logs from 
 The session ended with "port error: access denied" while idle: Windows lost the COM port (cable
 pulled out or USB reset). The app gave up at once, as designed for a missing port; it also wrote a
 misleading "live data stopped" line, fixed in the next version.
+
+## 2026-12-02, evening — C-7 (0.6.0)
+
+Two CID probes, idle (710 rpm, coolant 67 °C) and about 1600 rpm (70 °C). Both identical: every
+`22 1000`…`22 15FF` refused with `7F 22 12` (invalid format), `1A 81` and `82` as before. The ECM
+does not read CIDs directly with service `22`. Next: the `AC` route (C-8), after its own
+specification and approval.
