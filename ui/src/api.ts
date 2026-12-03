@@ -131,6 +131,7 @@ export interface ProbeInfo {
   ecuId: string | null;
   localIds: number;
   cids: number;
+  kind: "short" | "cids" | "define" | "cids4";
   end: "complete" | "stopped" | "ecu-silent" | "port";
   /// The last parameter number asked (hex), to go on from the next one.
   lastCid: string | null;
@@ -169,7 +170,7 @@ export interface Backend {
   /// Mode 04, only after the user confirmed.
   clearCodes(): Promise<ClearInfo>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
-  consultProbe(kind: "short" | "cids" | "define", from?: string): Promise<ProbeInfo>;
+  consultProbe(kind: "short" | "cids" | "define" | "cids4", from?: string): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
   consultStop(): Promise<void>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;

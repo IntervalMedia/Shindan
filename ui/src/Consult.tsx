@@ -13,7 +13,7 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState<"short" | "cids" | "define" | null>(null);
+  const [running, setRunning] = useState<"short" | "cids" | "define" | "cids4" | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
   const [from, setFrom] = useState("1000");
@@ -22,7 +22,7 @@ export function Consult({ t, live, onError }: Props) {
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async (kind: "short" | "cids" | "define", start = from) => {
+  const run = async (kind: "short" | "cids" | "define" | "cids4", start = from) => {
     onError(null);
     setResult(null);
     setProgress(null);
@@ -49,7 +49,6 @@ export function Consult({ t, live, onError }: Props) {
     const x = parseInt(result.lastCid, 16) + 1;
     return x <= 0x15ff ? x.toString(16).toUpperCase() : null;
   })();
-  const kindOf = (r: ProbeInfo) => (r.file.includes(" AC") ? "define" : r.file.includes("CID") ? "cids" : "short");
 
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   return (
@@ -71,6 +70,9 @@ export function Consult({ t, live, onError }: Props) {
         </button>
         <button className="secondary" onClick={() => run("define")} disabled={!!running || live || !fromOk} title={t.consult.defineHint}>
           {running === "define" ? t.consult.running : t.consult.runDefine}
+        </button>
+        <button className="secondary" onClick={() => run("cids4")} disabled={!!running || live || !fromOk} title={t.consult.cids4Hint}>
+          {running === "cids4" ? t.consult.running : t.consult.runCids4}
         </button>
         <label className="consult-from" title={t.consult.fromHint}>
           {t.consult.from}
@@ -103,7 +105,7 @@ export function Consult({ t, live, onError }: Props) {
           <b>
             {!result.answered
               ? t.consult.silent
-              : result.file.includes("CID") || result.file.includes(" AC")
+              : result.kind !== "short"
                 ? t.consult.answeredCids(result.ecuId, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>
@@ -111,13 +113,13 @@ export function Consult({ t, live, onError }: Props) {
           {result.end === "ecu-silent" && <p className="warn">{t.consult.endSilent(result.lastCid)}</p>}
           {result.end === "port" && <p className="warn">{t.consult.endPort}</p>}
           <p>{t.consult.saved(result.file)}</p>
-          {next && kindOf(result) !== "short" && (
+          {next && result.kind !== "short" && (
             <button
               className="secondary"
               disabled={!!running || live}
               onClick={() => {
                 setFrom(next);
-                void run(kindOf(result), next);
+                void run(result.kind, next);
               }}
             >
               {t.consult.continueFrom(next)}

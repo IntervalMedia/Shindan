@@ -645,3 +645,31 @@ fn cid_probe_starts_where_asked() {
     assert_eq!(probe.end, consult::End::Complete);
     assert!(probe.to_text().contains("end: complete"));
 }
+
+#[test]
+fn cid_probe_with_the_nissan_tail() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::CidsNissan,
+        &mut |_, _| {},
+    )
+    .expect("probe");
+    assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
+    let text = probe.to_text();
+    assert!(text.contains("22 11 01 04 01 -> 62 11 01"), "{text}");
+    let sent = &client.link_mut().received[before..];
+    assert!(sent.iter().all(|p| consult::is_allowed(p)));
+    let reads = sent
+        .iter()
+        .filter(|p| p[..] == [0x22, 0x11, 0x01, 0x04, 0x01])
+        .count();
+    assert_eq!(reads, 3, "answered numbers are read three times");
+    assert!(
+        !sent.iter().any(|p| p.len() == 3 && p[0] == 0x22),
+        "no short 22 in this probe"
+    );
+}

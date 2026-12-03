@@ -447,7 +447,7 @@ impl SimEcu {
         self.last_request = self.now;
         let restart = self.cfg.consult.as_ref().and_then(|c| c.restarts_at);
         if self.consult_peer.is_some()
-            && matches!(*payload, [0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo]
+            && matches!(*payload, [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01] | [0xAC, 0x81, 0x02, hi, lo]
                 if Some(u16::from(hi) << 8 | u16::from(lo)) == restart)
         {
             self.state = State::Idle;
@@ -643,7 +643,9 @@ impl SimEcu {
                 m.push(id);
                 vec![m]
             }
-            [0x22, hi, lo] if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) => {
+            [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01]
+                if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) =>
+            {
                 let mut m = vec![0x62, hi, lo];
                 m.extend(self.engine(0x0C).unwrap_or_default());
                 vec![m]

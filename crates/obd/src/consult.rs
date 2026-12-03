@@ -5,9 +5,10 @@
 //! and records every answer. Nothing here gives a byte a meaning.
 //!
 //! The requests are values of [`ConsultRequest`]; [`is_allowed`] is the allow-list approved for
-//! the probe (C-1…C-5). Everything that changes the ECU — session change, reset, clearing codes,
-//! security access, defining identifiers, writes, actuator control, routines, programming — has no
-//! variant here.
+//! the probe (C-1…C-9). The one request that leaves something behind is `AC` (C-8): a definition
+//! of identifier `81` in RAM, gone with the session. Everything that changes the ECU — session
+//! change, reset, clearing codes, security access, reads by memory address, writes, actuator
+//! control, routines, programming — has no variant here.
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -37,6 +38,8 @@ pub enum ConsultRequest {
     LocalDataNissan(u8),
     /// `22 hh ll`: one common identifier, `1000`…`15FF` (C-7) [RRFORUM].
     CommonData(u16),
+    /// `22 hh ll 04 01`: the same with the tail Nissan tools send (C-9) [PCCAR].
+    CommonDataNissan(u16),
     /// `AC 81 02 hh ll`: put one common identifier into identifier `81` (C-8) [RRFORUM][PCCAR].
     /// The ECU keeps this in RAM; nothing is written to its memory.
     Define(u16),
@@ -54,6 +57,7 @@ impl ConsultRequest {
             ConsultRequest::LocalData(x) => vec![0x21, x],
             ConsultRequest::LocalDataNissan(x) => vec![0x21, x, 0x04, 0x01],
             ConsultRequest::CommonData(x) => vec![0x22, (x >> 8) as u8, x as u8],
+            ConsultRequest::CommonDataNissan(x) => vec![0x22, (x >> 8) as u8, x as u8, 0x04, 0x01],
             ConsultRequest::Define(x) => vec![0xAC, 0x81, 0x02, (x >> 8) as u8, x as u8],
             ConsultRequest::ReadDefined => vec![0x21, 0x81, 0x04, 0x01],
             ConsultRequest::Stop => vec![0x82],
@@ -71,6 +75,7 @@ pub fn is_allowed(payload: &[u8]) -> bool {
             | [0x21, _]
             | [0x21, _, 0x04, 0x01]
             | [0x22, 0x10..=0x15, _]
+            | [0x22, 0x10..=0x15, _, 0x04, 0x01]
             | [0xAC, 0x81, 0x02, 0x10..=0x15, _]
             | [0x82]
     )
@@ -124,7 +129,9 @@ impl Probe {
     /// The last common identifier requested (C-7, C-8), to go on from the next one.
     pub fn last_cid(&self) -> Option<u16> {
         self.entries.iter().rev().find_map(|e| match e.request[..] {
-            [0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo] => Some(u16::from(hi) << 8 | u16::from(lo)),
+            [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01] | [0xAC, 0x81, 0x02, hi, lo] => {
+                Some(u16::from(hi) << 8 | u16::from(lo))
+            }
             _ => None,
         })
     }
@@ -164,9 +171,10 @@ impl Probe {
             .entries
             .iter()
             .filter_map(|e| match (&e.request[..], &e.reply) {
-                ([0x22, hi, lo] | [0xAC, 0x81, 0x02, hi, lo], Reply::Positive(_)) => {
-                    Some(u16::from(*hi) << 8 | u16::from(*lo))
-                }
+                (
+                    [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01] | [0xAC, 0x81, 0x02, hi, lo],
+                    Reply::Positive(_),
+                ) => Some(u16::from(*hi) << 8 | u16::from(*lo)),
                 _ => None,
             })
             .collect();
@@ -256,6 +264,8 @@ pub enum Kind {
     Cids,
     /// C-8: the same identifiers through `AC 81 02 hh ll` + `21 81 04 01`, six to eight minutes.
     Define,
+    /// C-9: the same identifiers as `22 hh ll 04 01`, three to four minutes.
+    CidsNissan,
 }
 
 /// Common identifiers of C-7.
@@ -328,6 +338,7 @@ pub fn probe_with<L: Link>(
         }
         Kind::Cids => list.extend(cids.map(ConsultRequest::CommonData)),
         Kind::Define => list.extend(cids.map(ConsultRequest::Define)),
+        Kind::CidsNissan => list.extend(cids.map(ConsultRequest::CommonDataNissan)),
     }
     let mut total = list.len() + 1;
     let mut done = 0;
@@ -342,7 +353,14 @@ pub fn probe_with<L: Link>(
             let Some(positive) = guarded(bus, &mut out, r, &mut silent) else {
                 break 'run;
             };
-            if positive && matches!(r, ConsultRequest::CommonData(_) | ConsultRequest::Define(_)) {
+            if positive
+                && matches!(
+                    r,
+                    ConsultRequest::CommonData(_)
+                        | ConsultRequest::CommonDataNissan(_)
+                        | ConsultRequest::Define(_)
+                )
+            {
                 answered.push(r);
             }
             done += 1;
@@ -460,6 +478,8 @@ mod tests {
             &[0x21, 0x81, 0x04, 0x01],
             &[0x22, 0x10, 0x00],
             &[0x22, 0x15, 0xFF],
+            &[0x22, 0x11, 0x01, 0x04, 0x01],
+            &[0x22, 0x15, 0xFF, 0x04, 0x01],
             &[0xAC, 0x81, 0x02, 0x11, 0x01],
             &[0xAC, 0x81, 0x02, 0x15, 0xFF],
             &[0x82],
@@ -481,6 +501,10 @@ mod tests {
             &[0x22, 0x16, 0x00],
             &[0x22, 0x11],
             &[0x22, 0x11, 0x01, 0x00],
+            &[0x22, 0x11, 0x01, 0x04],
+            &[0x22, 0x11, 0x01, 0x04, 0x02],
+            &[0x22, 0x16, 0x00, 0x04, 0x01],
+            &[0x22, 0x11, 0x01, 0x04, 0x01, 0x00],
             &[0x21, 0x81, 0x04],
             &[0x21, 0x81, 0x04, 0x02],
             &[0x21, 0x81, 0x00, 0x00, 0x00],

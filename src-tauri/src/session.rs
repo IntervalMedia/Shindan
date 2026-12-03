@@ -603,6 +603,8 @@ pub struct ProbeInfo {
     local_ids: usize,
     /// Common identifiers that answered (C-7, C-8).
     cids: usize,
+    /// The probe: `short`, `cids`, `define` or `cids4`.
+    kind: &'static str,
     /// `complete`, `stopped`, `ecu-silent` or `port`.
     end: &'static str,
     /// The last common identifier asked, hex, to go on from the next one.
@@ -616,7 +618,7 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6), "cids" (C-7) or "define" (C-8); `from`: the first common
+/// `kind`: "short" (C-1…C-6), "cids" (C-7), "define" (C-8) or "cids4" (C-9); `from`: the first common
 /// identifier, hex (C-7, C-8).
 #[tauri::command]
 pub async fn consult_probe(
@@ -627,6 +629,7 @@ pub async fn consult_probe(
     let kind = match kind.as_str() {
         "cids" => consult::Kind::Cids,
         "define" => consult::Kind::Define,
+        "cids4" => consult::Kind::CidsNissan,
         _ => consult::Kind::Short,
     };
     let start = *consult::CIDS.start();
@@ -658,9 +661,9 @@ fn run_probe<L: Link>(
     kind: consult::Kind,
     from: u16,
 ) -> CmdResult<ProbeInfo> {
-    // C-8 only with the engine stopped: an unknown identifier might restart the ECU, and a restart
+    // C-8 and C-9 only with the engine stopped: an unknown identifier might restart the ECU, and a restart
     // at idle stalls the engine (2026-12-02, docs/DIARY.md).
-    if kind == consult::Kind::Define {
+    if matches!(kind, consult::Kind::Define | consult::Kind::CidsNissan) {
         let rpm = client.current(0x0C).ok().and_then(|answers| {
             answers
                 .iter()
@@ -680,6 +683,7 @@ fn run_probe<L: Link>(
         consult::Kind::Short => "probe",
         consult::Kind::Cids => "CID probe",
         consult::Kind::Define => "AC probe",
+        consult::Kind::CidsNissan => "CID 04 01 probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what} (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -754,6 +758,7 @@ fn run_probe<L: Link>(
             consult::Kind::Short => "",
             consult::Kind::Cids => " CID",
             consult::Kind::Define => " AC",
+            consult::Kind::CidsNissan => " CID 0401",
         }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
@@ -790,6 +795,12 @@ fn run_probe<L: Link>(
         ecu_id: probe.ecu_id(),
         local_ids: probe.local_ids().len(),
         cids: probe.cids().len(),
+        kind: match kind {
+            consult::Kind::Short => "short",
+            consult::Kind::Cids => "cids",
+            consult::Kind::Define => "define",
+            consult::Kind::CidsNissan => "cids4",
+        },
         end,
         last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
     })

@@ -42,7 +42,10 @@ Sources:
   `21 81 04 01` answered `61 81` + data; an ABS unit refused CID `1500`.
 - **[PCCAR]** pccar.ru forum, "Автомобильные протоколы и их получение", page 2: a Nissan session log —
   `81 10 FC 81` answered `C1 5D 8F` (the same key bytes as our FX35), `AC 81 02 11 01` answered
-  `EC 81`, then `21 81 04 01` answered `61 81` + one byte, repeated.
+  `EC 81`, then `21 81 04 01` answered `61 81` + one byte, repeated. The same thread has a TECU III
+  capture (Nissan Avenir W11, 2017) defining three CIDs in one message,
+  `AC 81 02 11 01 02 11 03 02 12 01` → `EC 81`, then `21 81 04 01` → `61 81` + four bytes, and a
+  Multitronics capture reading `22 11 01 04 01` → `62 11 01` + one byte.
 - **[FX35]** Our own sessions on an Infiniti FX35 S50 2003, VQ35DE (engine ECU): `docs/DIARY.md`.
 
 ## 1. Physical link
@@ -194,7 +197,7 @@ What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules abo
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-6), the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02 and are on the allow-list
+Stage 3. The probe below (C-1…C-6), the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02, C-9 (§11.6) on 2026-12-03; all are on the allow-list
 (`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
 checks every byte it sends.
 
@@ -306,3 +309,23 @@ Since 0.7.1, after the first run on the FX35 (the engine stalled at idle halfway
   written whatever the end: complete, stopped, ECU silent, port error.
 
 No new bytes: the allow-list is the same.
+
+### 11.6 C-9: `22` with the Nissan tail
+
+Two public captures fit what we saw [PCCAR]. A Multitronics trip computer reads a Nissan ECM
+with `22 11 01 04 01` → `62 11 01 8A`: service `22` with the same `04 01` tail that made `21 xx`
+answer on the FX35 (C-6, §11.3). Our C-7 sent `22 hh ll` without it and got `7F 22 12`, "invalid
+format". A TECU III capture on another Nissan with the same key bytes (`5D 8F`) defines
+`AC 81 02 11 01 02 11 03 02 12 01` and reads `21 81 04 01` at idle, which supports C-8 (§11.5).
+The checksums of every frame in both captures add up. Which CIDs these are on the FX35 is
+**unconfirmed**: a CID gets a name only after a match with OBD or the manual.
+
+**Approved 2026-12-03, on the allow-list since 0.8.0:**
+
+| # | Bytes | What for | Source |
+|---|---|---|---|
+| C-9 | `22 hh ll 04 01` for `hh ll` = `1000`…`15FF`, one at a time | Which CIDs the ECM reads directly, and their length | [PCCAR] |
+
+Pure reads: nothing is defined. The answered CIDs are read twice more. Like C-8 it runs only with
+the engine off (0 rpm over OBD), stops by itself when the ECU goes quiet, can be stopped and started
+from any CID, and always writes its report. Three to four minutes; the session ends with `82`.
