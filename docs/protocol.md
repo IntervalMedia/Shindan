@@ -416,6 +416,20 @@ matches OBD or a Data Monitor specification of [EC] on the FX35.
 | INT/A TEMP SE | `1106` | 1 | −50 °C | **matches OBD on the FX35** (33 vs 32 °C) | OBD `0F` |
 | MASS AIRFLOW | `1209` | 2 | ×0.01 g/s | **same raw bytes as OBD on the FX35** (`00 5B`) | OBD `10` |
 
+A second research pass (2026-12-04) mapped the 54 CIDs the ECM lists itself to public sources: the
+OBDb definitions for the 350Z and Murano (CAN, experimental; facts only, the data is CC BY-SA 4.0),
+the Nissan "service 22" list on Pelican, the CVTz50 K-line logger (`22 … 04 01`, same formulas for
+`1101`, `1102`, `1201`, `1206`), and RomRaider's Nissan logger, which reads the same `1100`/`1120`/…
+bitmaps the same way. Added candidates, each to be checked here: `110A` IGN TIMING (110 − A),
+`1117` CAL/LD VALUE (A×100/255), `1115` EVAP SYS PRES (A/50 V; 4.20 V engine off fits [EC] EC-138
+1.8–4.8 V), `1138`/`1139` INT/V SOL (A×25/64 %), `111A` HO2S2 (B1) (A/100 V), `1203` TRVL AFTER MIL
+(km), `1223` AC PRESS SEN (U16/200 V), `122B` SET VHCL SPD (U16×9/160 km/h), `1114` fuel level, `112D`
+timing correction. Engine off, the pedal and throttle candidates fit the manual: ACCEL SEN 1/2 0.645 /
+0.720 V (EC-138: 0.5–1.0 / 0.3–1.2 V released), THRTL SEN 1/2 0.695 / 0.690 V (over 0.36 V); MAS A/F
+0.38 V (EC-184: about 0.4 V). The rest keep only a name lead or none (`ui/src/consultCids.ts`).
+Switches and relays are not among the 54; on other Nissans they sit in `13xx`, which this ECM does
+not list.
+
 Also from public captures (other Nissan ECUs; checksums checked): `3E` is answered with `7E`
 on a Nissan Note ECM; a definition holds across repeated `21 81 04 01`; tools poll every
 40–50 ms. In ISO 14230-3 the `04 01` tail of `21`/`22` is the transmission mode (`04` fast) and

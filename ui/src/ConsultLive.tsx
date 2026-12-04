@@ -126,7 +126,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
           return (
             <div key={c.cid} className={`tile cid-${c.status}`}>
               <div className="tile-head">
-                <span className="tile-name" title={c.name}>
+                <span className="tile-name" title={c.ref ? `${c.name} — ${c.ref}` : c.name}>
                   {c.name}
                 </span>
                 <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
@@ -135,8 +135,9 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
                 <b className="num">{s ? value(c, s.data) : "—"}</b>
                 {c.unit && <small>{c.unit}</small>}
               </span>
-              <span className="tile-ref num">
+              <span className="tile-ref num" title={c.ref}>
                 {hexCid(c.cid)}: {s ? hexBytes(s.data) : "—"}
+                {c.ref ? ` · ${c.ref}` : ""}
               </span>
             </div>
           );
