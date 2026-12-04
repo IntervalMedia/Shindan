@@ -113,3 +113,36 @@ Whether the probe caused it is not known. By design `AC` and `21` only read; the
 stall an engine is an ECU firmware fault on some unknown CID that makes it restart. A coincidence is
 just as possible. 0.7.1 runs C-8 only with the engine off, stops by itself if the ECU goes quiet,
 and keeps the report whatever happens (`docs/protocol.md` §11.5). Next: the same probe, engine off.
+
+## 2026-12-04 — C-9 answers; the cause of the stall (0.12.0)
+
+Ignition on, engine off, coolant 77–79 °C.
+
+**`22 hh ll 04 01` works.** `1000`…`10FF` are all refused with `7F 22 10`; from `1100` on, most
+CIDs answer `62 hh ll` + 1 byte (`11xx`) or 2 bytes (`12xx`), some `7F 22 12`. 332 CIDs answered
+between `1100` and `12AE` alone. `AC 81 02 hh ll` + `21 81 04 01` works too and gives the same
+values (`12C4` → `4F 26`, `12D1` → `2C 92` both ways).
+
+**Some CIDs restart the ECM.** After `12AE` answered, `12AF` and `12B0` got no answer, and the fuel
+pump primed — as it does when the ignition is switched on: the ECM had restarted. Started again
+from `12B1`: the same at `12BF`; from `12C1`: the same at `12DF`. The `AC` probe from `12C1`
+defined `12DF` (`EC 81`), and reading it (`21 81 04 01`) restarted the ECM. So it is reading the
+value of `12AF`, `12BF`, `12DF` that restarts it.
+
+This explains 2026-12-02: the `AC` probe with the engine idling reached the `12D0`…`12E0` area
+and the engine stalled. The ECM restarted on `12DF`; at idle that stops the engine. Since 0.13.0
+these three CIDs are never sent, and a probe that hears the ECM restart skips the CID, wakes it
+again and goes on.
+
+Values against OBD at the same moment (engine off): `1101` = `81` → −50 = 79 °C, OBD coolant 79 °C;
+`1106` = `53` → −50 = 33 °C, OBD intake air 32 °C; `1209` = `00 5B`, OBD MAF `00 5B` (0.91 g/s);
+`1102` = 0 and `1201` = `00 00` with the car standing, engine off; `1103` = `93` → ×0.08 = 11.8 V
+(engine off); `1123`/`1124` = `64` (100: no correction); `1111` = `28` → −50 = −10 °C (fuel tank;
+it was cold outside).
+
+**OBD the same day.** CVN came at connection: `032FEBA3 0000933E`. PID 01 reported 1 confirmed
+code while mode 03 answered with none. Mode 06: `06 00` → `48 6B 10 46 00 FF FE F8 F8 F1` + checksum
+— a CID byte `FF` before the bitmap, which 0.12.0 did not expect (it cut the message one byte
+short and saw a checksum error). The bitmap lists TIDs 01–07, 09–0D, 11–15, 19–1C and more after
+20: exactly the manual's table (EC-80), catalyst tests (01–04) included — so the catalyst monitor
+exists, and PID 01 saying "not supported" is how this ECM reports, not our decoding.

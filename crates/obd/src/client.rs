@@ -232,7 +232,13 @@ impl<L: Link> Client<L> {
             let mut more = false;
             for a in answers {
                 let set = out.entry(a.ecu).or_default();
-                for pid in pids::supported_from_bitmap(base, &a.data) {
+                // Mode 06 puts a CID byte before the bitmap: the bitmap is the last 4 bytes.
+                let bits = if service == mode::TEST_RESULTS && a.data.len() > 4 {
+                    &a.data[a.data.len() - 4..]
+                } else {
+                    &a.data[..]
+                };
+                for pid in pids::supported_from_bitmap(base, bits) {
                     if pid % 0x20 == 0 {
                         more = true;
                     } else {

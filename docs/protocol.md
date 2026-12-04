@@ -363,6 +363,18 @@ Pure reads: nothing is defined. The answered CIDs are read twice more. Like C-8 
 the engine off (0 rpm over OBD), stops by itself when the ECU goes quiet, can be stopped and started
 from any CID, and always writes its report. Three to four minutes; the session ends with `82`.
 
+### 11.6a What C-9 found (2026-12-04)
+
+`22 hh ll 04 01` answers on the FX35 ECM (`docs/DIARY.md`, 2026-12-04): `11xx` with 1 byte, `12xx`
+with 2 bytes; `10xx` all refused (`7F 22 10`). `AC` + `21 81 04 01` gives the same values.
+
+**CIDs that restart the ECM: `12AF`, `12BF`, `12DF`.** Reading them makes the ECM stop answering and
+boot again (the fuel pump primes); with the engine running it stalls (2026-12-02). They are refused
+by the allow-list in every form (`consult::RESTARTS_ECU`) and left out of every probe. If a probe
+still meets a restart (two requests without an answer), the first of the two is taken as the cause:
+it is recorded and skipped, the probe waits 3 s, wakes the ECM again and asks the second one again —
+at most 5 times per run; the report lists them. Number probes still run only with the engine off.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read
@@ -371,8 +383,8 @@ matches OBD or a Data Monitor specification of [EC] on the FX35.
 
 | Data Monitor item [EC] | CID | Bytes | Formula in the source | Evidence | Check on the FX35 against |
 |---|---|---|---|---|---|
-| ENG SPEED | `1201` | 2 | ×12.5 rpm | CID seen in a capture (value 0); formula from a 350Z definition | OBD `0C`; 0 with the engine off |
-| COOLAN TEMP/S | `1101` | 1 | −50 °C | capture, QG18DD | OBD `05` |
+| ENG SPEED | `1201` | 2 | ×12.5 rpm | answers on the FX35, 0 with the engine off; scale not checked yet | OBD `0C` |
+| COOLAN TEMP/S | `1101` | 1 | −50 °C | **matches OBD on the FX35** (79 °C both, 2026-12-04) | OBD `05` |
 | VHCL SPEED SE | `1102` | 1 | ×2 km/h | CID seen in a capture (value 0) | OBD `0D` |
 | BATTERY VOLT | `1103` | 1 | ×0.08 V | capture, scaling from another car | voltmeter |
 | INJ PULSE-B1 / B2 | `1206` / `1207` | 2 | ×0.01 ms | forum | [EC] EC-139: 2.0–3.0 ms at idle |
@@ -384,6 +396,8 @@ matches OBD or a Data Monitor specification of [EC] on the FX35.
 | PURG VOL C/V | `1110` | 1 | A/2 % | 350Z definition | [EC] EC-139: 0 % at idle |
 | FUEL T/TMP SE | `1111` | 1 | −50 °C | 350Z definition | — |
 | THRTL SEN 1 / 2, ACCEL SEN 1 / 2 | `120F` / `1210`, `120D` / `120E` | 2 | /200 V | Nissan service `22` list (CAN) | OBD `11` |
+| INT/A TEMP SE | `1106` | 1 | −50 °C | **matches OBD on the FX35** (33 vs 32 °C) | OBD `0F` |
+| MASS AIRFLOW | `1209` | 2 | ×0.01 g/s | **same raw bytes as OBD on the FX35** (`00 5B`) | OBD `10` |
 
 Also from public captures (other Nissan ECUs; checksums checked): `3E` is answered with `7E`
 on a Nissan Note ECM; a definition holds across repeated `21 81 04 01`; tools poll every

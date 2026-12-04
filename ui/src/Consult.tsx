@@ -109,6 +109,7 @@ export function Consult({ t, live, onError }: Props) {
                 ? t.consult.answeredCids(result.ecuId, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>
+          {result.restarts.length > 0 && <p className="warn">{t.consult.restarts(result.restarts.join(", "))}</p>}
           {result.end === "stopped" && <p>{t.consult.endStopped(result.lastCid)}</p>}
           {result.end === "ecu-silent" && <p className="warn">{t.consult.endSilent(result.lastCid)}</p>}
           {result.end === "port" && <p className="warn">{t.consult.endPort}</p>}

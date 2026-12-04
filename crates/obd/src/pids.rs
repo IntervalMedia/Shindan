@@ -213,8 +213,9 @@ pub fn answer_len(data: &[u8]) -> Option<usize> {
         [0x42, pid, ..] => pid_len(pid).map(|n| 3 + n),
         [0x43, ..] | [0x47, ..] => Some(7),
         [0x44, ..] => Some(1),
-        // Mode 06: `46 00|20|…` + 4 bitmap bytes; `46 tid cid` + test value and limit, 2 bytes each.
-        [0x46, tid, ..] => Some(if tid % 0x20 == 0 { 6 } else { 7 }),
+        // Mode 06 on the K-line: always `46 tid cid` + 4 bytes — test value and limit, or for
+        // `00`/`20`/… a CID byte (`FF` on the FX35, 2026-12-04) and the 4 bitmap bytes.
+        [0x46, ..] => Some(7),
         [0x49, 0x00 | 0x02 | 0x04 | 0x06, ..] => Some(7),
         _ => None,
     }

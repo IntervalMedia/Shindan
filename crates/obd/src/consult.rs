@@ -65,9 +65,38 @@ impl ConsultRequest {
     }
 }
 
+/// Common identifiers that restart the FX35 ECM when read (`docs/DIARY.md`, 2026-12-04): no
+/// answer, then the fuel pump primes as after switching the ignition on. With the engine running
+/// that stalls it (2026-12-02). Never sent, in any form.
+pub const RESTARTS_ECU: [u16; 3] = [0x12AF, 0x12BF, 0x12DF];
+
+/// Most ECU restarts one probe goes on after (each one: wait, wake the ECU again, skip that CID).
+pub const MAX_RESTARTS: usize = 5;
+/// After a restart: the ECU boots (the fuel pump primes) before it answers a wake-up again.
+pub const RESTART_WAIT: Duration = Duration::from_millis(3000);
+
+impl ConsultRequest {
+    /// The common identifier this request is about, if any.
+    pub fn cid(&self) -> Option<u16> {
+        match *self {
+            ConsultRequest::CommonData(x)
+            | ConsultRequest::CommonDataNissan(x)
+            | ConsultRequest::Define(x) => Some(x),
+            _ => None,
+        }
+    }
+}
+
 /// Is this payload on the Consult II allow-list (§11.1)? StartCommunication (`81`) belongs to the
-/// wake-up and is allowed too.
+/// wake-up and is allowed too. CIDs known to restart the ECU are refused in every form.
 pub fn is_allowed(payload: &[u8]) -> bool {
+    let cid = match *payload {
+        [0x22, hi, lo, ..] | [0xAC, 0x81, 0x02, hi, lo] => Some(u16::from(hi) << 8 | u16::from(lo)),
+        _ => None,
+    };
+    if cid.is_some_and(|c| RESTARTS_ECU.contains(&c)) {
+        return false;
+    }
     matches!(
         payload,
         [0x81]
@@ -110,6 +139,9 @@ pub struct Probe {
     pub no_answer: Vec<String>,
     pub entries: Vec<Entry>,
     pub end: End,
+    /// CIDs after which the ECU went quiet and had to be woken again (it restarted); each one was
+    /// skipped and the probe went on.
+    pub restarts: Vec<u16>,
 }
 
 /// How a probe ended. Whatever the end, what was heard so far stays in the report.
@@ -240,6 +272,12 @@ impl Probe {
             }
             i = j;
         }
+        for c in &self.restarts {
+            let _ = writeln!(
+                s,
+                "the ECU restarted after CID {c:04X} (no answer, woken again); that CID was skipped"
+            );
+        }
         let _ = match &self.end {
             End::Complete => writeln!(s, "end: complete"),
             End::Stopped => writeln!(s, "end: stopped from the program"),
@@ -340,19 +378,43 @@ pub fn probe_with<L: Link>(
         Kind::Define => list.extend(cids.map(ConsultRequest::Define)),
         Kind::CidsNissan => list.extend(cids.map(ConsultRequest::CommonDataNissan)),
     }
+    list.retain(|r| r.cid().is_none_or(|c| !RESTARTS_ECU.contains(&c)));
     let mut total = list.len() + 1;
     let mut done = 0;
     let mut silent = 0;
     let mut answered = Vec::new();
     'run: {
-        for r in list {
+        let mut i = 0;
+        while i < list.len() {
+            let r = list[i];
             if stop() {
                 out.end = End::Stopped;
                 break 'run;
             }
             let Some(positive) = guarded(bus, &mut out, r, &mut silent) else {
+                // Two requests without an answer: the first one restarted the ECU (the second
+                // only met it booting). Skip the first, wake the ECU again, ask the second again.
+                let crashed = i.checked_sub(1).and_then(|k| list[k].cid());
+                match (&out.end, crashed, out.tester) {
+                    (End::EcuSilent(_), Some(cid), Some(tester)) if out.restarts.len() < MAX_RESTARTS => {
+                        out.restarts.push(cid);
+                        bus.close();
+                        bus.link_mut().sleep(RESTART_WAIT);
+                        match bus.connect_to(Address::physical(ECM, tester), wake) {
+                            Ok(_) => {
+                                out.end = End::Complete;
+                                silent = 0;
+                                continue;
+                            }
+                            Err(e @ Error::Io(_)) => out.end = End::PortError(e.to_string()),
+                            Err(_) => {}
+                        }
+                    }
+                    _ => {}
+                }
                 break 'run;
             };
+            i += 1;
             if positive
                 && matches!(
                     r,
@@ -497,6 +559,9 @@ mod tests {
             &[0xAC, 0x81, 0x02, 0x11, 0x01, 0x02, 0x11, 0x02],
             &[0xAC, 0x82, 0x02, 0x11, 0x01],
             &[0xAC, 0x81, 0x02, 0x16, 0x00],
+            &[0x22, 0x12, 0xAF, 0x04, 0x01], // restarts the ECU
+            &[0x22, 0x12, 0xBF],
+            &[0xAC, 0x81, 0x02, 0x12, 0xDF],
             &[0xAC, 0x81],
             &[0x22, 0x16, 0x00],
             &[0x22, 0x11],

@@ -756,7 +756,8 @@ impl SimEcu {
                 if set.iter().all(|&t| t <= base) {
                     return vec![vec![0x7F, 0x06, 0x12]];
                 }
-                let mut m = vec![0x46, base];
+                // As the FX35 sends it: a CID byte FF before the bitmap (2026-12-04).
+                let mut m = vec![0x46, base, 0xFF];
                 m.extend(self.bitmap(base, &set));
                 vec![m]
             }

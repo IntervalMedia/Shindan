@@ -161,6 +161,8 @@ export interface ProbeInfo {
   end: "complete" | "stopped" | "ecu-silent" | "port";
   /// The last parameter number asked (hex), to go on from the next one.
   lastCid: string | null;
+  /// CIDs after which the ECU restarted; skipped.
+  restarts: string[];
 }
 
 export interface LinkEvent {

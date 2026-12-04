@@ -226,8 +226,8 @@ export const mockBackend: Backend = {
     const end = mockProbeStop ? ("stopped" as const) : ("complete" as const);
     const lastCid = kind === "short" ? null : (0x1000 + done * 5).toString(16).toUpperCase();
     return kind !== "short"
-      ? { file: "2026-12-01 12-10-00 CID.txt", kind, answered: true, ecuId: "SIM01", localIds: 0, cids: 2, end, lastCid }
-      : { file: "2026-12-01 12-05-00.txt", kind, answered: true, ecuId: "SIM01", localIds: 3, cids: 0, end, lastCid };
+      ? { file: "2026-12-01 12-10-00 CID.txt", kind, answered: true, ecuId: "SIM01", localIds: 0, cids: 2, end, lastCid, restarts: [] }
+      : { file: "2026-12-01 12-05-00.txt", kind, answered: true, ecuId: "SIM01", localIds: 3, cids: 0, end, lastCid, restarts: [] };
   },
   consultStop: async () => {
     mockProbeStop = true;

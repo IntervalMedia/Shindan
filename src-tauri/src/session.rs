@@ -822,6 +822,8 @@ pub struct ProbeInfo {
     end: &'static str,
     /// The last common identifier asked, hex, to go on from the next one.
     last_cid: Option<String>,
+    /// CIDs after which the ECU restarted; skipped, the probe went on.
+    restarts: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -980,7 +982,7 @@ fn run_probe<L: Link>(
         consult::End::PortError(e) => ("port", format!(" (port error: {e})")),
     };
     applog::write(&format!(
-        "Consult II {what}: {}{why}, {} local ids, {} CIDs, report {name}; OBD {}",
+        "Consult II {what}: {}{why}, {} local ids, {} CIDs, ECU restarts after {:04X?}, report {name}; OBD {}",
         if probe.tester.is_some() {
             "answered"
         } else {
@@ -988,6 +990,7 @@ fn run_probe<L: Link>(
         },
         probe.local_ids().len(),
         probe.cids().len(),
+        probe.restarts,
         if back { "back" } else { "not back" }
     ));
     if !back {
@@ -1007,6 +1010,7 @@ fn run_probe<L: Link>(
         },
         end,
         last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
+        restarts: probe.restarts.iter().map(|x| format!("{x:04X}")).collect(),
     })
 }
 

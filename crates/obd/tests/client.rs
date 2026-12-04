@@ -506,6 +506,7 @@ fn ecu_id_as_the_fx35_ecm_sends_it() {
             reply: Reply::Positive(vec![0x5A, 0x31, 0x43, 0x47, 0x30, 0x37, 0x31]),
         }],
         end: consult::End::Complete,
+        restarts: vec![],
     };
     assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
 }
@@ -571,7 +572,7 @@ fn define_probe_defines_then_reads_identifier_81() {
 }
 
 #[test]
-fn probe_stops_when_the_ecu_restarts_and_keeps_what_it_heard() {
+fn probe_goes_on_after_an_ecu_restart_and_skips_that_cid() {
     let mut cfg = SimConfig::demo();
     cfg.consult.as_mut().expect("consult").restarts_at = Some(0x1200);
     let (mut client, _) =
@@ -586,23 +587,21 @@ fn probe_stops_when_the_ecu_restarts_and_keeps_what_it_heard() {
         &|| false,
     )
     .expect("probe");
-    assert_eq!(
-        probe.end,
-        consult::End::EcuSilent(vec![0xAC, 0x81, 0x02, 0x12, 0x01])
-    );
-    assert_eq!(probe.last_cid(), Some(0x1201));
-    assert_eq!(probe.cids(), vec![0x1101], "what came before the restart stays");
+    assert_eq!(probe.end, consult::End::Complete);
+    assert_eq!(probe.restarts, vec![0x1200]);
+    assert_eq!(probe.cids(), vec![0x1101, 0x130D], "before and after the restart");
     let text = probe.to_text();
-    assert!(
-        text.contains("end: the ECU stopped answering after AC 81 02 12 01"),
-        "{text}"
-    );
+    assert!(text.contains("the ECU restarted after CID 1200"), "{text}");
     assert!(client.link_mut().received[before..]
         .iter()
         .all(|p| consult::is_allowed(p)));
-    // The ECU heard nothing after the restart, and the probe sent nothing after the second silence.
-    let last = probe.entries.last().map(|e| e.request.clone());
-    assert_eq!(last, Some(vec![0xAC, 0x81, 0x02, 0x12, 0x01]));
+    // The CID after the restart was asked again once the ECU was awake.
+    let asked = probe
+        .entries
+        .iter()
+        .filter(|e| e.request == [0xAC, 0x81, 0x02, 0x12, 0x01])
+        .count();
+    assert_eq!(asked, 2);
 }
 
 #[test]
@@ -726,4 +725,20 @@ fn reconnect_refuses_an_ecu_with_other_pids() {
     assert!(client
         .reconnect(Protocol::Iso9141, Wake::Break, [0x08, 0x08], Some(0x10))
         .is_err());
+}
+
+#[test]
+fn mode_06_bitmap_as_the_fx35_sends_it() {
+    // 48 6B 10 46 00 FF FE F8 F8 F1 + checksum, 2026-12-04: a CID byte FF, then TIDs 01-07, 09-0D,
+    // 11-15, 19-1C and "more after 20", as the manual lists them (EC-80).
+    assert_eq!(obd::pids::answer_len(&[0x46, 0x00]), Some(7));
+    let bits = &[0xFF, 0xFE, 0xF8, 0xF8, 0xF1][1..];
+    let tids = obd::pids::supported_from_bitmap(0x00, bits);
+    assert_eq!(
+        tids,
+        vec![
+            1, 2, 3, 4, 5, 6, 7, 9, 0x0A, 0x0B, 0x0C, 0x0D, 0x11, 0x12, 0x13, 0x14, 0x15, 0x19, 0x1A, 0x1B,
+            0x1C, 0x20
+        ]
+    );
 }
