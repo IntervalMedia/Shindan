@@ -126,11 +126,14 @@ export function Codes({ t, lang, codes, reading, onRead, live, onClear }: Props)
                 {t.codes.mil}: <b>{e.readiness.mil ? t.codes.milOn : t.codes.milOff}</b>
               </p>
             )}
+            {e.readiness && e.storedAnswered && e.readiness.dtcCount !== e.stored.length && (
+              <p className="warn-text">{t.codes.countMismatch(e.readiness.dtcCount, e.stored.length)}</p>
+            )}
             <h3>{t.codes.stored}</h3>
-            <CodeList t={t} lang={lang} list={e.stored} />
+            {e.storedAnswered ? <CodeList t={t} lang={lang} list={e.stored} /> : <p className="warn-text">{t.codes.noAnswer("03")}</p>}
             <h3>{t.codes.pending}</h3>
             <p className="fine">{t.codes.pendingHint}</p>
-            <CodeList t={t} lang={lang} list={e.pending} />
+            {e.pendingAnswered ? <CodeList t={t} lang={lang} list={e.pending} /> : <p className="warn-text">{t.codes.noAnswer("07")}</p>}
             {e.freeze && (
               <>
                 <h3>

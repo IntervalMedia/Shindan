@@ -438,6 +438,10 @@ pub struct EcuCodes {
     address: Ecu,
     stored: Vec<String>,
     pending: Vec<String>,
+    /// This ECU answered the request for confirmed (mode 03) / pending (mode 07) codes. An empty
+    /// list without an answer is "unknown", not "no codes".
+    stored_answered: bool,
+    pending_answered: bool,
     readiness: Option<Readiness>,
     freeze: Option<FreezeInfo>,
 }
@@ -461,10 +465,14 @@ fn read_all_codes<L: Link>(client: &mut Client<L>, layout: O2Layout) -> CmdResul
     let freeze = client.freeze_frame()?;
     let mut ecus: BTreeMap<Ecu, EcuCodes> = BTreeMap::new();
     for (a, codes) in stored {
-        ecu_entry(&mut ecus, a).stored = codes.iter().map(|c| c.code()).collect();
+        let e = ecu_entry(&mut ecus, a);
+        e.stored = codes.iter().map(|c| c.code()).collect();
+        e.stored_answered = true;
     }
     for (a, codes) in pending {
-        ecu_entry(&mut ecus, a).pending = codes.iter().map(|c| c.code()).collect();
+        let e = ecu_entry(&mut ecus, a);
+        e.pending = codes.iter().map(|c| c.code()).collect();
+        e.pending_answered = true;
     }
     for (a, r) in readiness {
         ecu_entry(&mut ecus, a).readiness = Some(r);
@@ -499,6 +507,8 @@ fn ecu_entry(m: &mut BTreeMap<Ecu, EcuCodes>, a: Ecu) -> &mut EcuCodes {
         address: a,
         stored: Vec::new(),
         pending: Vec::new(),
+        stored_answered: false,
+        pending_answered: false,
         readiness: None,
         freeze: None,
     })
@@ -661,13 +671,33 @@ fn read_test_results<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResul
     })
 }
 
+/// Engine speed of the ECU being read, from `01 0C`; `None` when it does not answer.
+fn engine_rpm<L: Link>(client: &mut Client<L>, ctx: &Context) -> Option<u32> {
+    client.current(0x0C).ok().and_then(|answers| {
+        answers
+            .iter()
+            .find(|a| a.ecu == ctx.info.ecu)
+            .and_then(|a| match a.data[..] {
+                [hi, lo, ..] => Some((u32::from(hi) << 8 | u32::from(lo)) / 4),
+                _ => None,
+            })
+    })
+}
+
 /// Mode 04, after the user confirmed it in the interface. Not while live data runs.
 #[tauri::command]
 pub async fn clear_codes(state: State<'_, AppState>) -> CmdResult<ClearInfo> {
     ask(state, Cmd::ClearCodes).await?
 }
 
-fn clear_and_reread<L: Link>(client: &mut Client<L>, layout: O2Layout) -> CmdResult<ClearInfo> {
+fn clear_and_reread<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<ClearInfo> {
+    let layout = ctx.layout;
+    // The manual clears with the ignition on and the engine stopped [EC p. EC-80, EC-81] (O-6).
+    match engine_rpm(client, ctx) {
+        Some(0) => {}
+        Some(r) => return Err(ui_error("engine-running-clear", format!("{r} rpm"))),
+        None => return Err(ui_error("engine-running-clear", "no rpm from OBD")),
+    }
     applog::write("clear codes (mode 04): confirmed by the user");
     let answers = client.clear_codes()?;
     applog::write(&format!(
@@ -778,16 +808,7 @@ fn run_probe<L: Link>(
     // C-8 and C-9 only with the engine stopped: an unknown identifier might restart the ECU, and a restart
     // at idle stalls the engine (2026-12-02, docs/DIARY.md).
     if matches!(kind, consult::Kind::Define | consult::Kind::CidsNissan) {
-        let rpm = client.current(0x0C).ok().and_then(|answers| {
-            answers
-                .iter()
-                .find(|a| a.ecu == ctx.info.ecu)
-                .and_then(|a| match a.data[..] {
-                    [hi, lo, ..] => Some((u32::from(hi) << 8 | u32::from(lo)) / 4),
-                    _ => None,
-                })
-        });
-        match rpm {
+        match engine_rpm(client, ctx) {
             Some(0) => {}
             Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
             None => return Err(ui_error("engine-running", "no rpm from OBD")),
@@ -1230,7 +1251,7 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 let r = if live.is_some() {
                     Err(ui_error("busy", "live data is running"))
                 } else {
-                    clear_and_reread(&mut client, ctx.layout)
+                    clear_and_reread(&mut client, &ctx)
                 };
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
@@ -1282,14 +1303,20 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 Ok(answers) => {
                     l.errors = 0;
                     let t = l.t();
+                    // Only the ECU being read: another ECU's value is not this one's (no stand-in).
                     let data = answers
                         .iter()
                         .find(|a| a.ecu == ctx.info.ecu)
-                        .or(answers.first())
                         .map(|a| a.data.clone());
                     if let Some(data) = data {
                         if let Some(r) = l.recorder.as_mut() {
-                            let _ = r.writer.pid(t, pid, &data);
+                            if let Err(e) = r.writer.pid(t, pid, &data) {
+                                applog::write(&format!("recording stopped, write failed: {e}"));
+                                let _ = ctx
+                                    .app
+                                    .emit("recording-failed", ui_error("files", format!("{}: {e}", r.file)));
+                                l.recorder = None;
+                            }
                         }
                         let values = params_of(pid, ctx.layout)
                             .into_iter()

@@ -77,6 +77,9 @@ export interface EcuCodes {
   address: number | null;
   stored: string[];
   pending: string[];
+  /// The ECU answered mode 03 / mode 07; without an answer the lists are unknown, not empty.
+  storedAnswered: boolean;
+  pendingAnswered: boolean;
   readiness: Readiness | null;
   freeze: { dtc: string | null; values: Value[] } | null;
 }
@@ -213,6 +216,8 @@ export interface Backend {
   onLiveEnded(f: (e: { error: UiError | null; file: string | null }) => void): () => void;
   onConnectionLost(f: () => void): () => void;
   onLink(f: (e: LinkEvent) => void): () => void;
+  /// Writing the recording failed (disk full, no access): live data goes on, the recording stops.
+  onRecordingFailed(f: (e: UiError) => void): () => void;
 }
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -252,6 +257,7 @@ const tauriBackend: Backend = {
   onLiveEnded: (f) => sub("live-ended", f),
   onConnectionLost: (f) => sub("connection-lost", () => f()),
   onLink: (f) => sub("link", f),
+  onRecordingFailed: (f) => sub("recording-failed", f),
 };
 
 export const backend: Backend = inTauri ? tauriBackend : mockBackend;

@@ -15,10 +15,10 @@ export interface Reference {
 }
 
 export const REFERENCE: Record<string, Reference> = {
-  maf: { idle: [2.0, 6.0], at: { rpm: 2500, range: [7.0, 20.0] }, page: "EC-138" },
-  load: { idle: [5, 35], at: { rpm: 2500, range: [5, 35] }, page: "EC-138" },
-  timing: { idle: [13, 18], at: { rpm: 2000, range: [25, 45] }, page: "EC-138" },
-  ect: { warmAbove: 70, page: "EC-137" },
+  maf: { idle: [2.0, 6.0], at: { rpm: 2500, range: [7.0, 20.0] }, page: "EC-139" },
+  load: { idle: [5, 35], at: { rpm: 2500, range: [5, 35] }, page: "EC-139" },
+  timing: { idle: [13, 18], at: { rpm: 2000, range: [25, 45] }, page: "EC-139" },
+  ect: { warmAbove: 70, page: "EC-138" },
 };
 
 /// Warm idle as the manual's idle values assume it: engine turning slowly, car standing, coolant

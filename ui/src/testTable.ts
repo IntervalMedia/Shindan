@@ -1,5 +1,5 @@
 // On-board tests of the 2003 Infiniti FX35 (VQ35DE) engine ECU, as the service manual lists them:
-// section EC, "Test value and Test limit" (Mode 6 of SAE J1979), page EC-79. TID and CID identify
+// section EC, "Test value and Test limit" (Mode 6 of SAE J1979), table on page EC-80. TID and CID identify
 // a test; bit 7 of the CID means the limit is a minimum. The units are the manual's; it gives no
 // scaling for the K-line values, so the program shows them as the ECU sends them.
 
@@ -29,7 +29,7 @@ export interface ManualTest {
 
 const row = (tid: number, cid: number, dtc: string, item: TestItem, unit = ""): ManualTest => ({ tid, cid, dtc, item, unit });
 
-/// EC-79.
+/// EC-80.
 export const FX35_2003_TESTS: ManualTest[] = [
   row(0x01, 0x01, "P0420", "cat1"),
   row(0x02, 0x81, "P0420", "cat1"),

@@ -77,6 +77,8 @@ const codes: CodesInfo = {
       address: 0x10,
       stored: ["P0455", "P0174"],
       pending: ["P0456"],
+      storedAnswered: true,
+      pendingAnswered: true,
       readiness: {
         mil: true,
         dtcCount: 2,
@@ -269,4 +271,5 @@ export const mockBackend: Backend = {
   onLiveEnded: () => () => {},
   onConnectionLost: () => () => {},
   onLink: () => () => {},
+  onRecordingFailed: () => () => {},
 };

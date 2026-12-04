@@ -135,6 +135,10 @@ impl<L: Link> Client<L> {
     /// message. A garbled exchange is repeated once (O-2): every request here only reads.
     pub fn send(&mut self, request: Request) -> Result<Vec<Answer>> {
         let payload = request.payload();
+        // Clearing goes only through `clear_codes`: never with the retry below (O-6).
+        if request == Request::ClearCodes {
+            return Err(Error::Framing("clear codes only through clear_codes".into()));
+        }
         // Last guard; `Request` cannot express anything else (O-1).
         if !is_allowed(&payload) {
             return Err(Error::Framing(format!("refused to send {payload:02X?}")));

@@ -7,6 +7,7 @@ import { Consult } from "./Consult";
 import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
 import { ecuName } from "./format";
+import { freshValues } from "./fresh";
 import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
 import { Live } from "./Live";
 import { ReadinessView } from "./Readiness";
@@ -102,6 +103,10 @@ export function App() {
         setLink((l) => (l?.state === "gaveUp" ? l : { state: "gaveUp", seconds: 0 }));
       }),
       backend.onLink(setLink),
+      backend.onRecordingFailed((e) => {
+        setRecordingFile(null);
+        setError(e);
+      }),
     ];
     return () => subs.forEach((u) => u());
   }, [t]);
@@ -264,7 +269,9 @@ export function App() {
 
   const codeCount = codes ? codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0) : 0;
   const polled = conn ? conn.params.filter((p) => selected.includes(p.id)) : [];
-  const alarmed = live ? activeAlarms(alarms, latest.current) : [];
+  // While live data runs, only values that are still current count (no stale number on screen).
+  const current = live ? freshValues(latest.current, history.current, now.current) : latest.current;
+  const alarmed = live ? activeAlarms(alarms, current) : [];
   useAlarmSound(alarmed, sound);
 
   // Reads per second over the last 3 s.
@@ -424,7 +431,7 @@ export function App() {
                 record={record}
                 onRecord={setRecord}
                 recordingFile={recordingFile}
-                latest={latest.current}
+                latest={current}
                 history={history.current}
                 now={now.current}
                 rate={rate}
@@ -459,7 +466,7 @@ export function App() {
               <Drive
                 t={t}
                 params={polled}
-                latest={latest.current}
+                latest={current}
                 now={now.current}
                 live={live}
                 canStart={polled.length > 0}

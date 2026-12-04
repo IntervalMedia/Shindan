@@ -706,3 +706,12 @@ fn no_mode_06_is_no_results() {
     let tests = client.test_results().expect("mode 06");
     assert!(tests.supported.is_empty() && tests.results.is_empty());
 }
+
+#[test]
+fn clearing_never_goes_through_the_generic_path() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    assert!(client.send(obd::Request::ClearCodes).is_err());
+    assert_eq!(client.link_mut().received.len(), before, "nothing went out");
+}
