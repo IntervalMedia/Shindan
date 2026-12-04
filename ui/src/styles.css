@@ -1696,3 +1696,20 @@ button.primary.danger {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Analysis */
+.analysis h3 {
+  margin: 18px 0 4px;
+}
+.analysis td.flag,
+.analysis .flag {
+  color: var(--accent);
+  font-weight: 600;
+}
+.analysis .hints {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.analysis .hints li {
+  margin: 4px 0;
+}

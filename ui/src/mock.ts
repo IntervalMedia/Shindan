@@ -66,7 +66,10 @@ const info: ConnectInfo = {
   params: PARAMS,
   vin: "JNRAS08U00X000000",
   calids: ["SIMULATOR-0001"],
-  cvns: ["1234ABCD"],
+  cvns: [],
+  cvnAdvertised: true,
+  obdStandard: 0x01,
+  o2Sensors: ["B1S1", "B1S2", "B2S1", "B2S2"],
   traceFile: null,
 };
 
@@ -178,6 +181,14 @@ export const mockBackend: Backend = {
   readCodes: async () => {
     await wait(500);
     return codes;
+  },
+  saveFile: async (_kind, name) => {
+    await wait(200);
+    return name;
+  },
+  readCvn: async () => {
+    await wait(1500);
+    return ["1234ABCD"];
   },
   readTests: async () => {
     await wait(400);

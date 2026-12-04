@@ -92,6 +92,7 @@ enum Cmd {
     ClearCodes(Sender<CmdResult<ClearInfo>>),
     Probe(consult::Kind, u16, Sender<CmdResult<ProbeInfo>>),
     Tests(Sender<CmdResult<TestsInfo>>),
+    Cvn(Sender<CmdResult<Vec<String>>>),
     Close(Sender<Option<String>>),
 }
 
@@ -218,6 +219,12 @@ pub struct ConnectInfo {
     vin: Option<String>,
     calids: Vec<String>,
     cvns: Vec<String>,
+    /// The ECU lists CVNs (`09 06`) among its vehicle information, even if none came back yet.
+    cvn_advertised: bool,
+    /// PID 1C: which OBD requirements the ECU was built to (SAE J1979 table), as sent.
+    obd_standard: Option<u8>,
+    /// PID 13 (or 1D): the oxygen sensors present, as `B1S1`…; `None` if neither is supported.
+    o2_sensors: Option<Vec<String>>,
     trace_file: Option<String>,
 }
 
@@ -316,6 +323,38 @@ pub async fn connect(
         } else {
             Vec::new()
         };
+        let one_byte = |client: &mut Client<BoxLink>, pid: u8| -> Option<u8> {
+            if !main.contains(&pid) {
+                return None;
+            }
+            match client.current(pid) {
+                Ok(a) => a
+                    .iter()
+                    .find(|a| a.ecu == ecu.flatten().or(a.ecu))
+                    .and_then(|a| a.data.first().copied()),
+                Err(e) => {
+                    logged(&format!("01 {pid:02X}"), e);
+                    None
+                }
+            }
+        };
+        let obd_standard = one_byte(&mut client, 0x1C);
+        // PID 13: bits 0-3 bank 1 sensors 1-4, bits 4-7 bank 2. PID 1D: two sensors per bank, 4 banks.
+        let o2_sensors = if let Some(b) = one_byte(&mut client, 0x13) {
+            Some(
+                (0..8)
+                    .filter(|i| b & (1 << i) != 0)
+                    .map(|i| format!("B{}S{}", i / 4 + 1, i % 4 + 1))
+                    .collect(),
+            )
+        } else {
+            one_byte(&mut client, 0x1D).map(|b| {
+                (0..8)
+                    .filter(|i| b & (1 << i) != 0)
+                    .map(|i| format!("B{}S{}", i / 2 + 1, i % 2 + 1))
+                    .collect()
+            })
+        };
         let params = all_params(layout)
             .into_iter()
             .filter(|p| main.contains(&p.pid))
@@ -344,6 +383,9 @@ pub async fn connect(
             vin,
             calids,
             cvns,
+            cvn_advertised: infos.contains(&0x06),
+            obd_standard,
+            o2_sensors,
             trace_file,
         };
         Ok::<_, UiError>((client, info, session))
@@ -556,6 +598,33 @@ pub struct ClearInfo {
     ecus: Vec<ClearedEcu>,
     /// Codes read again right after.
     codes: Option<CodesInfo>,
+}
+
+/// CVN once more (O-9): SAE J1979 lets an ECU take a while to compute it, and a tester ask again
+/// meanwhile. `09 06` once a second, for 30 s at most, until the ECU being read gives one.
+#[tauri::command]
+pub async fn read_cvn(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    ask(state, Cmd::Cvn).await?
+}
+
+const CVN_WAIT: Duration = Duration::from_secs(30);
+
+fn read_cvn_patiently<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<Vec<String>> {
+    let start = Instant::now();
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let got = client.cvns()?.remove(&ctx.info.ecu).filter(|l| !l.is_empty());
+        if let Some(list) = got {
+            applog::write(&format!("CVN after {tries} tries: {}", list.join(" ")));
+            return Ok(list);
+        }
+        if start.elapsed() + Duration::from_secs(1) > CVN_WAIT {
+            applog::write(&format!("CVN: no answer in {tries} tries"));
+            return Ok(Vec::new());
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
 
 /// One mode 06 result, as the ECU gave it (O-8).
@@ -1061,6 +1130,9 @@ fn restore<L: Link>(
                 Cmd::Tests(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
+                Cmd::Cvn(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
             }
         }
         match client.reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu) {
@@ -1264,6 +1336,15 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;
+                let _ = reply.send(r);
+            }
+            Some(Cmd::Cvn(reply)) => {
+                let r = if live.is_some() {
+                    Err(ui_error("busy", "live data is running"))
+                } else {
+                    read_cvn_patiently(&mut client, &ctx)
+                };
+                quiet_since = Instant::now();
                 let _ = reply.send(r);
             }
             Some(Cmd::Tests(reply)) => {

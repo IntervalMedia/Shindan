@@ -43,10 +43,16 @@ should work the same way, since the protocols are standard; if you try one, plea
 
 ## What it does
 
-- **Codes:** confirmed and pending, with SAE titles in three languages; Check Engine lamp; freeze
+- **Codes:** confirmed and pending, with SAE titles in three languages (Nissan P1xxx codes from the
+  2003 FX35 manual, with the page); Check Engine lamp; freeze
   frame. Clearing, with a confirmation that says what goes along with the codes.
 - **Monitor readiness:** which self-tests the ECU has finished since codes were cleared (catalyst,
   EVAP, O2 sensors and more).
+- **Analysis:** fuel trims by operating window (idle, 2500 rpm, driving) with hypothesis hints, idle
+  stability against the manual, warm-up. Works for recorded drives too.
+- **Report:** one HTML page with everything read (codes with titles, freeze frame, readiness, tests,
+  values with references, analysis) — open, print or save as PDF. Before clearing codes the program
+  saves one by itself. Recordings export to CSV.
 - **Tests (mode 06):** results of the ECU's self-tests — catalysts, EVAP leaks, O2 sensors and their
   heaters: the latest value, the limit and whether it is within.
 - **Live data:** everything the ECU supports — engine speed, temperatures, fuel trims per bank, mass

@@ -1,3 +1,5 @@
+import { Analysis } from "./Analysis";
+import { recordingCsv } from "./report";
 import { useEffect, useState } from "react";
 
 import { asUiError, backend, type LoadedRecording, type RecordingInfo, type UiError } from "./api";
@@ -94,6 +96,17 @@ export function Recordings({ t, lang }: Props) {
       setError(asUiError(e));
     }
   };
+  const exportCsv = async () => {
+    if (!file || !rec) return;
+    setError(null);
+    try {
+      const name = await backend.saveFile("csv", file.replace(/\.[^.]+$/, "") + ".csv", recordingCsv(t, rec.series), false);
+      setDone(t.recordings.csvSaved(name));
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
   const trimmable = rec ? view[0] > 500 || view[1] < rec.durationMs - 500 : false;
 
   const lanes: Lane[] =
@@ -194,6 +207,9 @@ export function Recordings({ t, lang }: Props) {
               >
                 {t.recordings.trim}
               </button>
+              <button className="secondary small" onClick={exportCsv}>
+                {t.recordings.csv}
+              </button>
               <button className="secondary small danger" onClick={() => setConfirm(confirm === "delete" ? null : "delete")}>
                 {t.recordings.delete}
               </button>
@@ -235,6 +251,8 @@ export function Recordings({ t, lang }: Props) {
               laneHeight={96}
               nav={t.chart}
             />
+            <h2 className="label">{t.analysis.title}</h2>
+            <Analysis t={t} series={rec.series} />
           </>
         )}
       </section>

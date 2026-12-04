@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { ClearInfo, CodesInfo } from "./api";
 import { codeKind, codeTitle } from "./dtcTitles";
+import { nissanTitle } from "./nissanCodes";
 import { ecuName, formatText, formatValue } from "./format";
 import { paramName, unitName, type Dict, type Lang } from "./i18n";
 
@@ -78,14 +79,17 @@ function CodeList({ t, lang, list }: { t: Dict; lang: Lang; list: string[] }) {
     <ul className="code-list">
       {list.map((code) => {
         const kind = codeKind(code);
-        const { title, group } = codeTitle(code, lang);
+        const generic = codeTitle(code, lang);
+        const nissan = kind === "manufacturer" ? nissanTitle(code, lang) : null;
+        const title = generic.title ?? nissan?.title ?? null;
+        const group = generic.group;
         return (
           <li key={code} className="code">
             <span className="code-cell num">{code}</span>
             <div className="code-body">
               <span className="code-name">{title ?? group ?? t.codes.noTitle}</span>
               <small className="muted">
-                {kind === "manufacturer" ? t.codes.manufacturer : t.codes.generic}
+                {nissan ? t.codes.nissan(nissan.page) : kind === "manufacturer" ? t.codes.manufacturer : t.codes.generic}
                 {!title && group && kind === "generic" ? ` · ${group}` : ""}
               </small>
             </div>

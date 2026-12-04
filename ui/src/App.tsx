@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { activeAlarms, useAlarmSound, useAlarms } from "./alarms";
-import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
+import { asUiError, backend, inTauri, type TestsInfo, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
+import { Analysis } from "./Analysis";
 import { Codes } from "./Codes";
+import { buildReport, reportName } from "./report";
 import { Consult } from "./Consult";
 import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
@@ -30,8 +32,9 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "consult">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult">("codes");
   const [codes, setCodes] = useState<CodesInfo | null>(null);
+  const [tests, setTests] = useState<TestsInfo | null>(null);
   const [reading, setReading] = useState(false);
   const [live, setLive] = useState(false);
   const [record, setRecord] = useState(true);
@@ -144,9 +147,11 @@ export function App() {
     try {
       const info = await backend.connect(source, options);
       setLink(null);
+      setCvnState("idle");
+      setTests(null);
       setConn(info);
       setCodes(null);
-      const defaults = ["rpm", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
+      const defaults = ["rpm", "speed", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
       setSelected(info.params.filter((p) => defaults.includes(p.id)).map((p) => p.id));
       if (as === "consult") {
         setTab("consult");
@@ -174,6 +179,24 @@ export function App() {
     setRecordingFile(null);
   };
 
+  const [cvnState, setCvnState] = useState<"idle" | "reading" | "none">("idle");
+  const readCvn = async () => {
+    setCvnState("reading");
+    setError(null);
+    try {
+      const list = await backend.readCvn();
+      if (list.length > 0) {
+        setConn((c) => (c ? { ...c, cvns: list } : c));
+        setCvnState("idle");
+      } else {
+        setCvnState("none");
+      }
+    } catch (e) {
+      setError(asUiError(e));
+      setCvnState("idle");
+    }
+  };
+
   /// The other mode: disconnect, then connect again with the same port and options.
   const switchMode = async () => {
     const next: Mode = mode === "obd" ? "consult" : "obd";
@@ -195,9 +218,38 @@ export function App() {
     }
   };
 
+  /// Report of what was read in this session (`suffix` and `note` say why it was made).
+  const saveReport = async (open: boolean, suffix = "", note?: string) => {
+    if (!conn) return null;
+    const html = buildReport({
+      t,
+      lang,
+      conn,
+      codes,
+      tests,
+      params: conn.params,
+      latest: freshValues(latest.current, history.current, now.current),
+      history: [...history.current.values()],
+      note,
+    });
+    return backend.saveFile("report", reportName(new Date(), suffix), html, open);
+  };
+
+  const report = async () => {
+    setError(null);
+    try {
+      const name = await saveReport(true);
+      if (name) setNotice(t.report.saved(name));
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
   const clearCodes = async () => {
     setError(null);
     try {
+      // What is about to be cleared is kept first (codes, freeze frame, readiness, tests).
+      if (codes) await saveReport(false, t.report.beforeClearSuffix, t.report.beforeClear);
       const r = await backend.clearCodes();
       if (r.codes) setCodes(r.codes);
       return r;
@@ -383,10 +435,35 @@ export function App() {
                 <dd className="num">{conn.vin ?? t.connected.none}</dd>
                 <dt>{t.connected.calid}</dt>
                 <dd className="num">{conn.calids.length ? conn.calids.join(", ") : t.connected.none}</dd>
-                {conn.cvns.length > 0 && (
+                {(conn.cvns.length > 0 || conn.cvnAdvertised) && (
                   <>
                     <dt>CVN</dt>
-                    <dd className="num">{conn.cvns.join(", ")}</dd>
+                    <dd className="num">
+                      {conn.cvns.length > 0 ? (
+                        conn.cvns.join(", ")
+                      ) : (
+                        <>
+                          <span className="muted">{cvnState === "reading" ? t.connected.cvnReading : cvnState === "none" ? t.connected.cvnNone : t.connected.cvnMissing}</span>{" "}
+                          {cvnState !== "reading" && !live && (
+                            <button className="link" onClick={readCvn}>
+                              {t.connected.cvnRetry}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </dd>
+                  </>
+                )}
+                {conn.obdStandard !== null && (
+                  <>
+                    <dt>{t.connected.standard}</dt>
+                    <dd>{t.connected.standards[conn.obdStandard] ?? `0x${conn.obdStandard.toString(16).toUpperCase().padStart(2, "0")}`}</dd>
+                  </>
+                )}
+                {conn.o2Sensors && (
+                  <>
+                    <dt>{t.connected.o2}</dt>
+                    <dd className="num">{conn.o2Sensors.join(", ") || t.connected.none}</dd>
                   </>
                 )}
               </dl>
@@ -394,6 +471,11 @@ export function App() {
                 {conn.traceFile && (
                   <button className="link" onClick={() => backend.openFolder("logs")}>
                     {t.connected.trace}: {conn.traceFile}
+                  </button>
+                )}
+                {mode === "obd" && (
+                  <button className="secondary" onClick={report} disabled={busy}>
+                    {t.report.button}
                   </button>
                 )}
                 <button className="secondary" onClick={switchMode} disabled={busy}>
@@ -406,7 +488,7 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(mode === "consult" ? (["consult"] as const) : (["codes", "readiness", "tests", "live", "trends"] as const)).map((k) => (
+              {(mode === "consult" ? (["consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
                   {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
@@ -419,7 +501,13 @@ export function App() {
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
             {tab === "consult" && <Consult t={t} live={live} onError={setError} />}
-            {tab === "tests" && <Tests t={t} lang={lang} live={live} onError={setError} />}
+            {tab === "tests" && <Tests t={t} lang={lang} live={live} info={tests} onInfo={setTests} onError={setError} />}
+            {tab === "analysis" && (
+              <div className="panel">
+                <p className="fine">{t.analysis.hint}</p>
+                <Analysis t={t} series={[...history.current.values()]} />
+              </div>
+            )}
             {tab === "readiness" && <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />}
             {tab === "live" && (
               <Live

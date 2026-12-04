@@ -131,6 +131,8 @@ has its own list in §11; those requests go only to the engine ECU by its own ad
 | O-5 | Mode 09 on the K-line: each answer is `49 info n` + 4 bytes; messages are joined by `n`, zero padding dropped. Mode 09 was optional before model year 2005 [J1979]: no answer is not an error. |
 | O-7 | Mode 06, approved by the owner on 2026-12-04: `06 00`, then `06 20`, `06 40`… while the last bit of the previous bitmap is set, as O-3. Read by a button on the Tests tab, once; never while live data runs. Only reads what the ECU found the last time it ran each test; it starts nothing. |
 | O-8 | Then `06 tid` once for every supported test ID. Each answer is `46 tid cid` + test value + test limit, 2 bytes each (ISO 9141-2 / 14230-4 form of [J1979]); bit 7 of the CID set means the limit is a minimum. The manual names the tests of the FX35 2003 by TID and CID, with the code, limit type and unit [EC p. EC-80]; it gives no scaling, so values are shown as sent, with the verdict value ≤ limit (max) or ≥ limit (min). Value and limit 0 / 0 is shown as "no data". The bytes go to a report in `Documents\Shindan\Tests`. |
+| O-9 | CVN (`09 06`) when the ECU lists it but gave none at connection: on the user's request, asked again once a second for 30 s at most, until it answers. SAE J1979 lets an ECU take time to compute the CVN and a tester repeat the request meanwhile. The same read request, nothing new. |
+| O-10 | At connection the program also reads PID `1C` (which OBD requirements the ECU meets) and `13` or `1D` (which oxygen sensors are fitted) when the ECU lists them, and shows them as sent; the O2 layout is no longer only guessed. Ordinary mode `01` reads (O-3). |
 | L-1 | Live data polls slow values (temperatures, long-term trims, fuel system status, counters, voltages, catalyst temperatures) once after every 4 fast ones; one pass still reads every chosen value. | At about 5 requests per second on ISO 9141-2, 18 values in a plain round would update each only every 4 s. |
 | L-2 | Live values come only from the ECU being read. If it does not answer a PID, nothing is shown or recorded for it — never another ECU's value in its place. A value older than 15 s (or three of its own polling intervals) is shown as "—" and no alarm uses it. If writing the recording fails, the recording stops with a message; live data goes on. | Since 0.10.1, after an outside review (2026-12-04). |
 | D-1 | Codes: for each ECU the program keeps whether it answered mode 03 and mode 07. No answer is shown as "no answer, unknown", not as "no codes". When PID 01 reports a different number of confirmed codes than mode 03 returned, both numbers are shown. | Since 0.10.1. |
@@ -192,6 +194,15 @@ speed 0, coolant above 70 °C).
 | `04` calculated load, % | CAL/LD VALUE | 5–35 | 5–35 at 2,500 rpm | [EC p. EC-139] |
 | `0E` timing advance, ° | IGN TIMING (° BTDC) | 13–18 | 25–45 at 2,000 rpm | [EC p. EC-139] |
 | `05` coolant, °C | COOLAN TEMP/S | — | more than 70 after warming up | [EC p. EC-138] |
+| `0C` engine speed, rpm | Idle speed (basic inspection) | 650 ± 50 in P or N | — | [EC p. EC-98] |
+
+The Analysis tab and the report use these too: idle statistics against EC-98, warm engine as EC-138
+defines it. Fuel-trim hints there are rules of thumb (±10 % total trim), named as such and never
+presented as manual values.
+
+Nissan manufacturer codes (P1xxx) are titled in our own short words from the facts of the same
+manual: its DTC index (EC-15…EC-21) and the page each diagnosis starts on (`ui/src/nissanCodes.ts`).
+The interface says which manual a title comes from.
 
 ## 9. Open questions
 

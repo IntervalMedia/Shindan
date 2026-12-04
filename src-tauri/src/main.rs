@@ -30,6 +30,8 @@ fn main() {
             session::consult_probe,
             session::consult_stop,
             session::read_tests,
+            session::read_cvn,
+            files::save_file,
             files::delete_recording,
             files::trim_recording,
             files::open_folder,

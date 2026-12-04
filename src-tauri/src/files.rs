@@ -19,6 +19,10 @@ pub const BUNDLES_DIR: &str = "For the developer";
 pub const CONSULT_DIR: &str = "Consult II";
 /// Reports of the on-board test results (mode 06).
 pub const TESTS_DIR: &str = "Tests";
+/// Workshop reports (HTML, to read or print to PDF).
+pub const REPORTS_DIR: &str = "Reports";
+/// Recordings exported as CSV.
+pub const EXPORTS_DIR: &str = "Exports";
 
 /// `Documents\Shindan\<sub>`, created if missing.
 pub fn app_dir(app: &AppHandle, sub: &str) -> CmdResult<PathBuf> {
@@ -196,6 +200,8 @@ pub async fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
         "bundles" => BUNDLES_DIR,
         "consult" => CONSULT_DIR,
         "tests" => TESTS_DIR,
+        "reports" => REPORTS_DIR,
+        "exports" => EXPORTS_DIR,
         "" => "",
         _ => RECORDINGS_DIR,
     };
@@ -203,6 +209,39 @@ pub async fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
     app.opener()
         .open_path(dir.to_string_lossy(), None::<&str>)
         .map_err(|e| ui_error("files", e.to_string()))
+}
+
+/// Writes a file the interface made — a report (`.html`) into `Reports`, or a CSV export into
+/// `Exports` — and opens it if asked. Only those two folders and extensions; the name is the
+/// interface's own (a date and the kind), checked again here.
+#[tauri::command]
+pub async fn save_file(
+    app: AppHandle,
+    kind: String,
+    name: String,
+    content: String,
+    open: bool,
+) -> CmdResult<String> {
+    let (sub, ext) = match kind.as_str() {
+        "report" => (REPORTS_DIR, ".html"),
+        "csv" => (EXPORTS_DIR, ".csv"),
+        _ => return Err(ui_error("files", format!("unknown kind {kind}"))),
+    };
+    let ok = name.ends_with(ext)
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c));
+    if !ok {
+        return Err(ui_error("files", format!("bad file name {name}")));
+    }
+    let path = app_dir(&app, sub)?.join(&name);
+    fs::write(&path, content).map_err(|e| ui_error("files", e.to_string()))?;
+    applog::write(&format!("saved {sub}\\{name}"));
+    if open {
+        app.opener()
+            .open_path(path.to_string_lossy(), None::<&str>)
+            .map_err(|e| ui_error("files", e.to_string()))?;
+    }
+    Ok(name)
 }
 
 /// Packs everything the app keeps (recordings, exchange logs, the program log) plus `info.txt` into

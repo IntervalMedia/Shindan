@@ -9,11 +9,13 @@ interface Props {
   t: Dict;
   lang: Lang;
   live: boolean;
+  /// Kept by the app, so the report can include it.
+  info: TestsInfo | null;
+  onInfo(i: TestsInfo): void;
   onError(e: UiError | null): void;
 }
 
-export function Tests({ t, lang, live, onError }: Props) {
-  const [info, setInfo] = useState<TestsInfo | null>(null);
+export function Tests({ t, lang, live, info, onInfo: setInfo, onError }: Props) {
   const [reading, setReading] = useState(false);
 
   const read = async () => {

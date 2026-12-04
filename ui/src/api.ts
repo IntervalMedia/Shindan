@@ -50,6 +50,11 @@ export interface ConnectInfo {
   vin: string | null;
   calids: string[];
   cvns: string[];
+  cvnAdvertised: boolean;
+  /// PID 1C as sent.
+  obdStandard: number | null;
+  /// From PID 13 or 1D: "B1S1"…
+  o2Sensors: string[] | null;
   traceFile: string | null;
 }
 
@@ -192,6 +197,10 @@ export interface Backend {
   clearCodes(): Promise<ClearInfo>;
   /// Mode 06: results of the on-board tests (not while live data runs).
   readTests(): Promise<TestsInfo>;
+  /// CVN again, patiently (up to 30 s); empty if the ECU still gives none.
+  readCvn(): Promise<string[]>;
+  /// Writes a report (`report`, .html, into Reports) or a CSV export (`csv`, into Exports); opens it if asked.
+  saveFile(kind: "report" | "csv", name: string, content: string, open: boolean): Promise<string>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
   consultProbe(kind: "short" | "cids" | "define" | "cids4", from?: string): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
@@ -206,7 +215,7 @@ export interface Backend {
   deleteRecording(file: string): Promise<void>;
   /// Keeps `fromMs..toMs`; the full original goes to Recordings\Deleted.
   trimRecording(file: string, fromMs: number, toMs: number): Promise<void>;
-  openFolder(which: "recordings" | "logs" | "bundles" | "consult" | "tests"): Promise<void>;
+  openFolder(which: "recordings" | "logs" | "bundles" | "consult" | "tests" | "reports" | "exports"): Promise<void>;
   /// Packs all the app's files into one zip for the developer; returns its name.
   exportBundle(): Promise<string>;
   /// A line for the program log.
@@ -239,6 +248,8 @@ const tauriBackend: Backend = {
   readCodes: () => invoke("read_codes"),
   clearCodes: () => invoke("clear_codes"),
   readTests: () => invoke("read_tests"),
+  readCvn: () => invoke("read_cvn"),
+  saveFile: (kind, name, content, open) => invoke("save_file", { kind, name, content, open }),
   consultProbe: (kind, from) => invoke("consult_probe", { kind, from: from ?? null }),
   consultStop: () => invoke("consult_stop"),
   onProbeProgress: (f) => sub("probe-progress", f),
