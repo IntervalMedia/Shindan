@@ -7,6 +7,16 @@ export const ja: Dict = {
   subtitle: "日産 / インフィニティ 2002–2008 · Kライン",
   demoBanner: "デモ: シミュレーター（架空のデータ）",
 
+  modes: {
+    title: "モード",
+    obd: "OBD-II",
+    obdHint: "コード、レディネス、テスト、ライブデータ、記録。2002〜2008年の日産・インフィニティ全般。",
+    consult: "日産 Consult II",
+    consultHint: "日産のプロトコルでエンジンECUを調査します。現在は開発用で、ライブデータはまだありません。",
+    dev: "開発者向け",
+    toConsult: "Consult II に切り替え",
+    toObd: "OBD-II に切り替え",
+  },
   connectTitle: "接続",
   connectHint: "ハンドル下のOBD-IIコネクタにK-K-Lケーブルを差し、イグニッションをONにしてください（エンジンは停止のままで可）。",
   port: "ポート",

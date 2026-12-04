@@ -11,8 +11,9 @@ charts and records drives. Reference car: **Infiniti FX35 S50 2003 (VQ35DE)**.
 The program **reads** and never switches anything on in the car. The one thing it can change is
 clearing the codes, only when you tell it to and after a confirmation.
 
-> The program covers standard OBD-II now. Nissan Consult II is in progress: there is a probe of the
-> engine ECU; Consult II data and the ABS unit come in later versions.
+> The program covers standard OBD-II now. Nissan Consult II is in progress: the connect screen has a
+> separate "Nissan Consult II" mode marked "for the developer", with only a probe of the engine ECU
+> so far; Consult II data and the ABS unit come in later versions.
 
 ![Codes](docs/images/codes-en.png)
 

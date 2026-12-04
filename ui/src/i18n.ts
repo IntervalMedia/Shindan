@@ -11,6 +11,16 @@ const ru = {
   demoBanner: "Демо: симулятор, данные выдуманные",
 
   connectTitle: "Подключение",
+  modes: {
+    title: "Режим",
+    obd: "OBD-II",
+    obdHint: "Коды, готовность, тесты, живые данные и записи. Любые Nissan и Infiniti 2002–2008.",
+    consult: "Nissan Consult II",
+    consultHint: "Разведка блока двигателя по протоколу Nissan. Пока только для разработки: живых данных здесь ещё нет.",
+    dev: "для разработчика",
+    toConsult: "Перейти в Consult II",
+    toObd: "Перейти в OBD-II",
+  },
   connectHint: "Кабель K-K-L в разъёме OBD-II под рулём, зажигание включено (двигатель можно не заводить).",
   port: "Порт",
   refresh: "Обновить",
@@ -388,6 +398,16 @@ const en: Dict = {
   demoBanner: "Demo: simulator, made-up data",
 
   connectTitle: "Connect",
+  modes: {
+    title: "Mode",
+    obd: "OBD-II",
+    obdHint: "Codes, readiness, tests, live data and recordings. Any Nissan or Infiniti 2002–2008.",
+    consult: "Nissan Consult II",
+    consultHint: "Probe of the engine ECU over the Nissan protocol. For development only so far: no live data here yet.",
+    dev: "for the developer",
+    toConsult: "Switch to Consult II",
+    toObd: "Switch to OBD-II",
+  },
   connectHint: "K-K-L cable in the OBD-II socket under the steering wheel, ignition on (the engine may stay off).",
   port: "Port",
   refresh: "Refresh",

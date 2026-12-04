@@ -3,17 +3,40 @@ import { useEffect, useState } from "react";
 import { backend, SIMULATOR, type ConnectOptions, type PortInfo, type Progress } from "./api";
 import type { Dict } from "./i18n";
 
+/// How to talk to the car: standard OBD-II, or Nissan Consult II (for the developer for now).
+export type Mode = "obd" | "consult";
+
+const MODE_KEY = "shindan.mode";
+
+export function loadMode(): Mode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "consult" ? "consult" : "obd";
+  } catch {
+    return "obd";
+  }
+}
+
+export function saveMode(m: Mode) {
+  try {
+    localStorage.setItem(MODE_KEY, m);
+  } catch {
+    // Not kept: the next start opens in OBD-II.
+  }
+}
+
 interface Props {
   t: Dict;
   busy: boolean;
   progress: Progress | null;
+  mode: Mode;
+  onMode(m: Mode): void;
   onConnect(source: string, opts: ConnectOptions): void;
 }
 
 const PROTOCOLS = ["auto", "iso14230-fast", "iso14230-slow", "iso9141"] as const;
 const STAGES = ["wake", "pids", "info"] as const;
 
-export function Connect({ t, busy, progress, onConnect }: Props) {
+export function Connect({ t, busy, progress, mode, onMode, onConnect }: Props) {
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [port, setPort] = useState("");
   const [protocol, setProtocol] = useState<ConnectOptions["protocol"]>("auto");
@@ -41,6 +64,20 @@ export function Connect({ t, busy, progress, onConnect }: Props) {
         <img className="connect-emblem" src="/emblem.png" alt="" />
         <h1>{t.connectTitle}</h1>
         <p className="muted">{t.connectHint}</p>
+
+        <span className="label">{t.modes.title}</span>
+        <div className="modes" role="radiogroup">
+          {(["obd", "consult"] as const).map((m) => (
+            <label key={m} className={`mode ${mode === m ? "selected" : ""}`}>
+              <input type="radio" name="mode" checked={mode === m} onChange={() => onMode(m)} disabled={busy} />
+              <span className="mode-name">
+                {t.modes[m]}
+                {m === "consult" && <span className="tag warn">{t.modes.dev}</span>}
+              </span>
+              <span className="mode-desc">{t.modes[`${m}Hint`]}</span>
+            </label>
+          ))}
+        </div>
 
         <div className="field-head">
           <span className="label">{t.port}</span>

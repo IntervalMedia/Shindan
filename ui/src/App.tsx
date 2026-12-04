@@ -4,7 +4,7 @@ import { activeAlarms, useAlarmSound, useAlarms } from "./alarms";
 import { asUiError, backend, inTauri, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
 import { Codes } from "./Codes";
 import { Consult } from "./Consult";
-import { Connect } from "./Connect";
+import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
 import { ecuName } from "./format";
 import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
@@ -22,6 +22,9 @@ export function App() {
   const t = dicts[lang];
   const [page, setPage] = useState<"diag" | "recordings">("diag");
   const [conn, setConn] = useState<ConnectInfo | null>(null);
+  const [mode, setModeState] = useState<Mode>(loadMode);
+  /// The port and options of the last connection, to connect again in the other mode.
+  const lastConnect = useRef<{ source: string; options: ConnectOptions } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
@@ -122,7 +125,13 @@ export function App() {
     saveLang(l);
   };
 
-  const connect = async (source: string, options: ConnectOptions) => {
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    saveMode(m);
+  };
+
+  const connect = async (source: string, options: ConnectOptions, as: Mode = mode) => {
+    lastConnect.current = { source, options };
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -132,10 +141,14 @@ export function App() {
       setLink(null);
       setConn(info);
       setCodes(null);
-      setTab("codes");
       const defaults = ["rpm", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
       setSelected(info.params.filter((p) => defaults.includes(p.id)).map((p) => p.id));
-      void readCodes();
+      if (as === "consult") {
+        setTab("consult");
+      } else {
+        setTab("codes");
+        void readCodes();
+      }
     } catch (e) {
       setError(asUiError(e));
     } finally {
@@ -154,6 +167,15 @@ export function App() {
     setConn(null);
     setLive(false);
     setRecordingFile(null);
+  };
+
+  /// The other mode: disconnect, then connect again with the same port and options.
+  const switchMode = async () => {
+    const next: Mode = mode === "obd" ? "consult" : "obd";
+    const last = lastConnect.current;
+    await disconnect();
+    setMode(next);
+    if (last) await connect(last.source, last.options, next);
   };
 
   const readCodes = async () => {
@@ -321,11 +343,16 @@ export function App() {
         {page === "recordings" ? (
           <Recordings t={t} lang={lang} />
         ) : !conn ? (
-          <Connect t={t} busy={busy} progress={progress} onConnect={connect} />
+          <Connect t={t} busy={busy} progress={progress} mode={mode} onMode={setMode} onConnect={(s, o) => connect(s, o)} />
         ) : (
           <div className="workspace">
             <section className="ecu-bar">
               <dl>
+                <dt>{t.modes.title}</dt>
+                <dd>
+                  {t.modes[mode]}
+                  {mode === "consult" && <span className="tag warn">{t.modes.dev}</span>}
+                </dd>
                 <dt>{t.connected.protocol}</dt>
                 <dd>
                   {t.protocols[conn.protocol]}
@@ -362,6 +389,9 @@ export function App() {
                     {t.connected.trace}: {conn.traceFile}
                   </button>
                 )}
+                <button className="secondary" onClick={switchMode} disabled={busy}>
+                  {mode === "obd" ? t.modes.toConsult : t.modes.toObd}
+                </button>
                 <button className="secondary" onClick={disconnect}>
                   {t.connected.disconnect}
                 </button>
@@ -369,7 +399,7 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(["codes", "readiness", "tests", "live", "trends", "consult"] as const).map((k) => (
+              {(mode === "consult" ? (["consult"] as const) : (["codes", "readiness", "tests", "live", "trends"] as const)).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
                   {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
