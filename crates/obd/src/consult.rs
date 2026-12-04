@@ -67,8 +67,13 @@ impl ConsultRequest {
 
 /// Common identifiers that restart the FX35 ECM when read (`docs/DIARY.md`, 2026-12-04): no
 /// answer, then the fuel pump primes as after switching the ignition on. With the engine running
-/// that stalls it (2026-12-02). Never sent, in any form.
-pub const RESTARTS_ECU: [u16; 3] = [0x12AF, 0x12BF, 0x12DF];
+/// that stalls it (2026-12-02). Never sent, in any form. The 12E8…14FB ones came from the probe
+/// of 12E1…14FC on the evening of 2026-12-04: in the tables past 12E0 and 1455 every fourth or
+/// eighth CID restarts the ECM.
+pub const RESTARTS_ECU: [u16; 25] = [
+    0x12AF, 0x12BF, 0x12DF, 0x12E8, 0x12EC, 0x12F4, 0x12FC, 0x1456, 0x1466, 0x1486, 0x148F, 0x1493, 0x149B,
+    0x14A3, 0x14AB, 0x14B3, 0x14BB, 0x14C3, 0x14CB, 0x14D3, 0x14DB, 0x14E3, 0x14EB, 0x14F3, 0x14FB,
+];
 
 /// Most ECU restarts one probe goes on after (each one: wait, wake the ECU again, skip that CID).
 pub const MAX_RESTARTS: usize = 5;
@@ -599,6 +604,14 @@ mod tests {
         for c in LIVE_CIDS {
             assert!(!RESTARTS_ECU.contains(&c));
             assert!(is_allowed(&ConsultRequest::CommonDataNissan(c).payload()));
+        }
+    }
+
+    #[test]
+    fn cids_that_restart_the_ecu_are_never_sent() {
+        for c in RESTARTS_ECU {
+            assert!(!is_allowed(&ConsultRequest::CommonDataNissan(c).payload()));
+            assert!(!is_allowed(&ConsultRequest::Define(c).payload()));
         }
     }
 

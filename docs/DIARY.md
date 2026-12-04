@@ -152,3 +152,51 @@ Later the same evening, reading the report again: `1100` → `E4 41 9B E1`, `112
 Read as OBD-style bitmaps they list 54 CIDs, with the last bit chaining to the next bitmap exactly
 where the next one exists (`1160` and `1220` end it). Taken as the ECM's own list of Data Monitor
 CIDs; C-10 reads those (0.14.1).
+
+## 2026-12-04, evening — CIDs past 12E0; Consult live data on a running engine (0.14.2)
+
+**Number probe, engine off, `12E1`…`14FC`** (`22 hh ll 04 01`, started again by hand after each stop).
+The ECM restarted 22 times: `12E8 12EC 12F4 12FC 1456 1466 1486 148F 1493 149B 14A3 14AB 14B3 14BB
+14C3 14CB 14D3 14DB 14E3 14EB 14F3 14FB`. Past `1490` it is every eighth CID, in tables of 8-byte
+records (`F4`, `04`, two equal bytes, `F4`, then the CID that restarts); `12E1`…`12FF` look like the
+same records as 2-byte words. The probe was stopped there: the fuel pump primed every 8 CIDs. Since
+0.14.3 all 22 are refused like `12AF`/`12BF`/`12DF`.
+
+**Two more bitmaps.** `1300` → `7B FF 20 00` and `1400` → `FF F9 FF F8`, read the same way as
+`1100`/`1200`: `1302`–`1305`, `1307`–`1310`, `1313` (15 CIDs, 2 bytes each, last bit 0: no `1320`);
+`1401`–`140D`, `1410`–`141D` (27 CIDs, 1 byte each, all `00` with the engine off). Every listed CID
+answered and none restarted the ECM. Unlisted ones either answer zeros (`1301`, `1306`, `1311`,
+`140E`, `140F`) or are refused (`1312`, `1314`…`13FF`, `141E`, `141F`). `1420` answers `00 00 00 00`.
+`1421`…`1455` answer though unlisted (constant bytes, look like tables). On other Nissans `13xx`
+holds switches; `1303` `F0 F0`, `1304` `90 90`, `1309` `10 02`, `130F` `DF FF` look like bit fields.
+`15xx` not probed.
+
+**Consult live data, engine started cold** (coolant 38 °C, ~4 min idle, then a short rise to
+2500 rpm and a few pedal presses), 17 CIDs, ~7 values/s. OBD recorded a minute later, warm.
+
+| CID | Formula | Cold idle → warm idle | Against |
+|---|---|---|---|
+| `1201` | ×12.5 rpm | 1275 → 690–750; 2500 at the top | OBD 650–700 a minute later; EC-98 650 ± 50 |
+| `1101` | −50 °C | 38 → 69 | OBD 71 a minute later |
+| `1209` | ×0.01 g/s | 9.9 → 4.0–4.3 | OBD 3.7–4.2; EC-139 2–6 |
+| `1204` | /200 V | 1.70 → 1.23 | EC-138 1.1–1.5 at idle |
+| `1206`/`1207` | ×0.01 ms | 3.1 → 2.3–2.4 | EC-139 2.0–3.0 |
+| `1208` | /2048 ms | 4.6 → 3.4 | EC-138 2.5–3.5 |
+| `1123`/`1124` | A % | 92–108 around 100 | OBD STFT ±5 % |
+| `110A` | 110 − A ° | 13–16 at idle; ~41 at 1600–2200 off load | OBD 14–16 at idle, 39–42 at 2000 |
+| `1117` | A×100/255 % | 29 → 23 | EC-139 5–35 |
+| `120F` | /200 V | 0.70 → 0.56; rises with the pedal | EC-138 over 0.36 V |
+| `120D` | /200 V | 0.64; 0.88 pressed a little | EC-138 0.5–1.0 released |
+| `1135` | A/2 − 64 ° | 0 → 1–1.5 | EC-139 −5…5 |
+| `1118` | A/100 V | switches 0.05–0.92 | OBD `14` switches 0.03–0.9 |
+| `111A` | A/100 V | 0.28 all along | OBD `15` 0.28 with the engine off |
+| `1138` | A×25/64 % | 0 all along | not enough: only zeros |
+
+All but `1138` taken as checked (0.14.3). OBD and Consult were not read at the same time; the
+OBD recording a minute later confirms ranges, not single samples.
+
+**After Consult.** The OBD session woken right after the Consult live data gave no CVN in 26 tries
+and dropped once at the start of live data; woken again a minute later, everything (CVN included)
+answered. Two Consult live runs stopped before the first value left empty CSV files; 0.14.3
+deletes such files.
+

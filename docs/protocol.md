@@ -368,7 +368,9 @@ from any CID, and always writes its report. Three to four minutes; the session e
 `22 hh ll 04 01` answers on the FX35 ECM (`docs/DIARY.md`, 2026-12-04): `11xx` with 1 byte, `12xx`
 with 2 bytes; `10xx` all refused (`7F 22 10`). `AC` + `21 81 04 01` gives the same values.
 
-**CIDs that restart the ECM: `12AF`, `12BF`, `12DF`.** Reading them makes the ECM stop answering and
+**CIDs that restart the ECM: `12AF`, `12BF`, `12DF`**, and since 0.14.3 also `12E8 12EC 12F4 12FC
+1456 1466 1486 148F 1493 149B 14A3 14AB 14B3 14BB 14C3 14CB 14D3 14DB 14E3 14EB 14F3 14FB` (the
+tables past `12E0` and `1455`: every fourth or eighth CID, 2026-12-04 evening). Reading them makes the ECM stop answering and
 boot again (the fuel pump primes); with the engine running it stalls (2026-12-02). They are refused
 by the allow-list in every form (`consult::RESTARTS_ECU`) and left out of every probe. If a probe
 still meets a restart (two requests without an answer), the first of the two is taken as the cause:
@@ -427,8 +429,14 @@ bitmaps the same way. Added candidates, each to be checked here: `110A` IGN TIMI
 timing correction. Engine off, the pedal and throttle candidates fit the manual: ACCEL SEN 1/2 0.645 /
 0.720 V (EC-138: 0.5–1.0 / 0.3–1.2 V released), THRTL SEN 1/2 0.695 / 0.690 V (over 0.36 V); MAS A/F
 0.38 V (EC-184: about 0.4 V). The rest keep only a name lead or none (`ui/src/consultCids.ts`).
-Switches and relays are not among the 54; on other Nissans they sit in `13xx`, which this ECM does
-not list.
+Switches and relays are not among the 54; on other Nissans they sit in `13xx`. This ECM lists
+`13xx` and `14xx` in bitmaps of their own, `1300` and `1400`, outside the `1100`…`1220` chain
+(`docs/DIARY.md`, 2026-12-04 evening): 15 CIDs `1302`–`1305`, `1307`–`1310`, `1313` (2 bytes) and 27
+CIDs `1401`–`140D`, `1410`–`141D` (1 byte). Not read by C-10 yet.
+
+Checked on the FX35 with the engine running (2026-12-04 evening, `docs/DIARY.md`): `1201`, `1204`,
+`1206`, `1207`, `1208`, `1123`, `1124`, `110A`, `1117`, `120F`, `120D`, `1135`, `1118`, `111A` with
+the formulas above (`1118` HO2S1 (B1), A/100 V). `1138` read only zeros and stays a candidate.
 
 Also from public captures (other Nissan ECUs; checksums checked): `3E` is answered with `7E`
 on a Nissan Note ECM; a definition holds across repeated `21 81 04 01`; tools poll every

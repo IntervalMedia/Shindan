@@ -161,7 +161,6 @@ export function Codes({ t, lang, codes, reading, onRead, live, onClear }: Props)
           </section>
         ))
       )}
-      {codes && <p className="fine">{t.codes.manualLater}</p>}
     </div>
   );
 }

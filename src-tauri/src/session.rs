@@ -660,13 +660,18 @@ fn run_consult_live<L: Link>(
 ) {
     let opened = consult::open_live(client.bus_mut(), ctx.wake);
     let mut csv = None;
-    let file = match &opened {
+    let mut path = None;
+    let mut file = match &opened {
         Ok(Some(_)) if record => {
             let name = format!("{} live.csv", Local::now().format("%Y-%m-%d %H-%M-%S"));
-            match files::app_dir(&ctx.app, CONSULT_DIR)
-                .and_then(|d| File::create(d.join(&name)).map_err(|e| ui_error("files", e.to_string())))
-            {
-                Ok(f) => {
+            let full = files::app_dir(&ctx.app, CONSULT_DIR).map(|d| d.join(&name));
+            match full.and_then(|p| {
+                File::create(&p)
+                    .map(|f| (f, p))
+                    .map_err(|e| ui_error("files", e.to_string()))
+            }) {
+                Ok((f, p)) => {
+                    path = Some(p);
                     let mut w = BufWriter::new(f);
                     let _ = writeln!(w, "t_ms;cid;data");
                     csv = Some(w);
@@ -703,6 +708,7 @@ fn run_consult_live<L: Link>(
     } else {
         let start = Instant::now();
         let mut misses = 0;
+        let mut written = 0usize;
         'run: loop {
             for &cid in &cids {
                 if ctx.consult_stop.load(Ordering::SeqCst) {
@@ -715,6 +721,7 @@ fn run_consult_live<L: Link>(
                         if let Some(w) = csv.as_mut() {
                             let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
                             let _ = writeln!(w, "{t};{cid:04X};{hex}");
+                            written += 1;
                         }
                         let _ = ctx.app.emit("consult-sample", ConsultSample { t, cid, data });
                     }
@@ -739,6 +746,14 @@ fn run_consult_live<L: Link>(
         consult::close_live(client.bus_mut());
         if let Some(mut w) = csv.take() {
             let _ = w.flush();
+            drop(w);
+            // Stopped before the first value: no file with a header only.
+            if written == 0 {
+                if let Some(p) = path.take() {
+                    let _ = std::fs::remove_file(p);
+                }
+                file = None;
+            }
         }
         applog::write(&format!(
             "Consult II live data stopped{}",
@@ -838,7 +853,7 @@ fn read_test_results<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResul
     };
     let now = Local::now();
     let mut text = format!(
-        "Shindan {} - on-board test results, OBD mode 06 (docs/protocol.md O-7, O-8)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\n",
+        "Shindan {} - on-board test results, OBD mode 06\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\n",
         env!("CARGO_PKG_VERSION"),
         now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         ctx.info.protocol,
@@ -1061,7 +1076,7 @@ fn run_probe<L: Link>(
         consult::Kind::CidsNissan => "CID 04 01 probe",
     };
     let mut text = format!(
-        "Shindan {} - Consult II {what} (docs/protocol.md section 11)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
+        "Shindan {} - Consult II {what}\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
         env!("CARGO_PKG_VERSION"),
         Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         ctx.info.protocol,
