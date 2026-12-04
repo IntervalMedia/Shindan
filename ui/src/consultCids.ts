@@ -1,7 +1,8 @@
 // Consult II parameters C-10 reads on the FX35 ECM, by CID. Names are the manual's Data Monitor
 // items (EC-137…EC-139). "checked": the value matched OBD on this car (docs/DIARY.md, 2026-12-04);
 // "candidate": a formula from another Nissan, still to be checked against OBD or the manual;
-// "raw": not known yet — the bytes as they come.
+// "raw": not known yet — the bytes as they come. The list is what the ECM itself advertises in its
+// CID bitmaps (1100, 1120, 1140, 1160, 1200, 1220) plus a few more that answered.
 
 export type CidStatus = "checked" | "candidate" | "raw";
 
@@ -46,6 +47,38 @@ export const LIVE_CIDS: CidInfo[] = [
   { cid: 0x1103, name: "BATTERY VOLT", unit: "V", status: "candidate", decode: (d) => a(d) * 0.08, digits: 2 },
   { cid: 0x1111, name: "FUEL T/TMP SE", unit: "°C", status: "candidate", decode: (d) => a(d) - 50 },
   { cid: 0x1102, name: "VHCL SPEED SE", unit: "km/h", status: "candidate", decode: (d) => a(d) * 2 },
+  { cid: 0x1114, name: "1114 ?", unit: "", status: "raw" },
+  { cid: 0x1115, name: "1115 ?", unit: "", status: "raw" },
+  { cid: 0x1117, name: "1117 ?", unit: "", status: "raw" },
+  { cid: 0x1118, name: "1118 ?", unit: "", status: "raw" },
+  { cid: 0x1119, name: "1119 ?", unit: "", status: "raw" },
+  { cid: 0x111a, name: "111A ?", unit: "", status: "raw" },
+  { cid: 0x111b, name: "111B ?", unit: "", status: "raw" },
+  { cid: 0x112b, name: "112B ?", unit: "", status: "raw" },
+  { cid: 0x112d, name: "112D ?", unit: "", status: "raw" },
+  { cid: 0x112e, name: "112E ?", unit: "", status: "raw" },
+  { cid: 0x1138, name: "1138 ?", unit: "", status: "raw" },
+  { cid: 0x1139, name: "1139 ?", unit: "", status: "raw" },
+  { cid: 0x1144, name: "1144 ?", unit: "", status: "raw" },
+  { cid: 0x1145, name: "1145 ?", unit: "", status: "raw" },
+  { cid: 0x1146, name: "1146 ?", unit: "", status: "raw" },
+  { cid: 0x1147, name: "1147 ?", unit: "", status: "raw" },
+  { cid: 0x1148, name: "1148 ?", unit: "", status: "raw" },
+  { cid: 0x1150, name: "1150 ?", unit: "", status: "raw" },
+  { cid: 0x1159, name: "1159 ?", unit: "", status: "raw" },
+  { cid: 0x115a, name: "115A ?", unit: "", status: "raw" },
+  { cid: 0x1163, name: "1163 ?", unit: "", status: "raw" },
+  { cid: 0x1203, name: "1203 ?", unit: "", status: "raw" },
+  { cid: 0x120b, name: "120B ?", unit: "", status: "raw" },
+  { cid: 0x1219, name: "1219 ?", unit: "", status: "raw" },
+  { cid: 0x121a, name: "121A ?", unit: "", status: "raw" },
+  { cid: 0x121b, name: "121B ?", unit: "", status: "raw" },
+  { cid: 0x121c, name: "121C ?", unit: "", status: "raw" },
+  { cid: 0x1221, name: "1221 ?", unit: "", status: "raw" },
+  { cid: 0x1222, name: "1222 ?", unit: "", status: "raw" },
+  { cid: 0x1223, name: "1223 ?", unit: "", status: "raw" },
+  { cid: 0x122a, name: "122A ?", unit: "", status: "raw" },
+  { cid: 0x122b, name: "122B ?", unit: "", status: "raw" },
 ];
 
 export const DEFAULT_LIVE = [0x1201, 0x1101, 0x1209, 0x1204, 0x1206, 0x1207, 0x1208, 0x1123, 0x1124, 0x1135, 0x1137, 0x1107, 0x1108, 0x1109, 0x110a, 0x120f];

@@ -146,3 +146,9 @@ code while mode 03 answered with none. Mode 06: `06 00` → `48 6B 10 46 00 FF F
 short and saw a checksum error). The bitmap lists TIDs 01–07, 09–0D, 11–15, 19–1C and more after
 20: exactly the manual's table (EC-80), catalyst tests (01–04) included — so the catalyst monitor
 exists, and PID 01 saying "not supported" is how this ECM reports, not our decoding.
+
+Later the same evening, reading the report again: `1100` → `E4 41 9B E1`, `1120` → `3C 2C 09 81`,
+`1140` → `1F 01 00 C1`, `1160` → `20 00 00 00`, `1200` → `B7 AF 00 F1`, `1220` → `E0 60 00 00`.
+Read as OBD-style bitmaps they list 54 CIDs, with the last bit chaining to the next bitmap exactly
+where the next one exists (`1160` and `1220` end it). Taken as the ECM's own list of Data Monitor
+CIDs; C-10 reads those (0.14.1).

@@ -379,8 +379,15 @@ at most 5 times per run; the report lists them. Number probes still run only wit
 
 **Approved 2026-12-04, on the allow-list since 0.14.0.** The "Live data" tab of the Consult II mode
 reads the CIDs the user ticks, in turn, with `22 hh ll 04 01`, until Stop; then `82`, and OBD is
-woken again. Only CIDs of `consult::LIVE_CIDS` — 27 that answered on the FX35 ECM with the engine off
-(§11.6a) and are not in `RESTARTS_ECU` — so the engine may run: nothing unknown is read. Three
+woken again. Only CIDs of `consult::LIVE_CIDS` — 59 that answered on the FX35 ECM with the engine off
+(§11.6a) and are not in `RESTARTS_ECU` — so the engine may run: nothing unknown is read. Since
+0.14.1 the list is the ECM's own: `1100`, `1120`, `1140`, `1160`, `1200`, `1220` answer 4 bytes
+that read as bitmaps of supported CIDs, the way OBD PID `00`/`20` do (bit 7 of the first byte = the
+next CID; the last bit = the next bitmap exists). They list 54 CIDs on the FX35:
+`1101 1102 1103 1106 110A 1110 1111 1114 1115 1117 1118 1119 111A 111B 1123–1126 112B 112D 112E
+1135 1138 1139 1144–1148 1150 1159 115A 1163 1201 1203 1204 1206–1209 120B 120D–1210 1219–121C
+1221–1223 122A 122B` — about as many as the Data Monitor items of the manual. The 5 others in the
+list (`1107`–`1109`, `1136`, `1137`) answered too and stay as candidates. Three
 requests in a row without an answer end it with a message. The bytes go to `Consult II\<time>
 live.csv` (`t_ms;cid;data`). Each value is shown with its bytes and its status: checked against OBD
 on this car, a candidate formula from another Nissan, or bytes of unknown meaning (§11.7).
