@@ -412,6 +412,13 @@ the last bit says whether the next bitmap exists. Nothing a bitmap does not list
 that restarts the ECM anyway is handled as before (§11.6a). The report lists the CIDs the bitmaps
 gave.
 
+`15xx` (research of 2026-12-04): RomRaider's Nissan K-line logger and TECU's ECU reports treat it
+as one more live-data family with the same bitmaps (`1500`, `1520` … `15E0`), but no source names
+any `15xx` CID, its length or scaling, and five older Nissan K-line ECUs listed none. The FX35 has
+never been asked `22 15 00 04 01` (the C-7 refusals were the short form). C-11 asks `1500` once; a
+chain is followed only within `15xx`. A valid bitmap would be a new lead, a zero bitmap or a refusal
+closes the question for this ECM. Nothing is added to C-10 for `15xx` before that.
+
 C-10 now also reads the 42 CIDs of `1300` and `1400` (101 in all). With no formula known they are
 shown as bits, to watch what changes with the brake, the selector, the A/C and other switches.
 
