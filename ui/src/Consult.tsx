@@ -6,6 +6,9 @@ import { useEffect, useState } from "react";
 import { asUiError, backend, type ProbeInfo, type UiError } from "./api";
 import type { Dict } from "./i18n";
 
+type Kind = ProbeInfo["kind"];
+const UNITS = ["tcm", "abs", "awd"] as const;
+
 interface Props {
   t: Dict;
   live: boolean;
@@ -13,14 +16,14 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState<"short" | "bitmaps" | "tcm" | null>(null);
+  const [running, setRunning] = useState<Kind | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
   const [stopping, setStopping] = useState(false);
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async (kind: "short" | "bitmaps" | "tcm") => {
+  const run = async (kind: Kind) => {
     onError(null);
     setResult(null);
     setProgress(null);
@@ -59,9 +62,11 @@ export function Consult({ t, live, onError }: Props) {
         <button className="secondary" onClick={() => run("bitmaps")} disabled={!!running || live} title={t.consult.bitmapsHint}>
           {running === "bitmaps" ? t.consult.running : t.consult.runBitmaps}
         </button>
-        <button className="secondary" onClick={() => run("tcm")} disabled={!!running || live} title={t.consult.tcmHint}>
-          {running === "tcm" ? t.consult.running : t.consult.runTcm}
-        </button>
+        {UNITS.map((u) => (
+          <button key={u} className="secondary" onClick={() => run(u)} disabled={!!running || live} title={`${t.consult.units[u].hint} ${t.consult.unitRule}`}>
+            {running === u ? t.consult.running : t.consult.units[u].run}
+          </button>
+        ))}
         {live && <span className="muted">{t.consult.stopLive}</span>}
         {running && (
           <span className="consult-progress">
@@ -81,11 +86,11 @@ export function Consult({ t, live, onError }: Props) {
         <div className={`consult-result ${result.answered ? "ok" : ""}`} role="status">
           <b>
             {!result.answered
-              ? result.kind === "tcm"
-                ? t.consult.silentTcm
+              ? result.kind in t.consult.units
+                ? t.consult.silentUnit(t.consult.units[result.kind].name, t.consult.units[result.kind].addr)
                 : t.consult.silent
-              : result.kind === "tcm"
-                ? t.consult.answeredTcm(result.ecuId, result.listed, result.cids)
+              : result.kind in t.consult.units
+                ? t.consult.answeredUnit(t.consult.units[result.kind].name, result.ecuId, result.listed, result.cids)
                 : result.kind !== "short"
                 ? t.consult.answeredCids(result.ecuId, result.listed, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}

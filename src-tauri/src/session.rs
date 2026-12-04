@@ -1017,7 +1017,7 @@ pub struct ProbeInfo {
     listed: usize,
     /// Listed CIDs that answered.
     cids: usize,
-    /// The probe: `short`, `bitmaps` or `tcm`.
+    /// The probe: `short`, `bitmaps`, `tcm`, `abs` or `awd`.
     kind: &'static str,
     /// `complete`, `stopped`, `ecu-silent` or `port`.
     end: &'static str,
@@ -1034,12 +1034,14 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6), "bitmaps" (C-11) or "tcm" (C-12, the transmission ECU).
+/// `kind`: "short" (C-1…C-6), "bitmaps" (C-11), "tcm" (C-12), "abs" or "awd" (C-13).
 #[tauri::command]
 pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
     let kind = match kind.as_str() {
         "bitmaps" => consult::Kind::Bitmaps,
-        "tcm" => consult::Kind::Tcm,
+        "tcm" => consult::Kind::Unit(consult::TCM),
+        "abs" => consult::Kind::Unit(consult::ABS),
+        "awd" => consult::Kind::Unit(consult::AWD),
         _ => consult::Kind::Short,
     };
     state.probe_stop.store(false, Ordering::SeqCst);
@@ -1060,17 +1062,33 @@ const SNAPSHOT_PIDS: [u8; 14] = [
 fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
     // The bitmap probe only with the engine stopped: an unknown identifier might restart the ECU,
     // and a restart at idle stalls the engine (2026-12-02, docs/DIARY.md).
-    if matches!(kind, consult::Kind::Bitmaps | consult::Kind::Tcm) {
+    if matches!(kind, consult::Kind::Bitmaps | consult::Kind::Unit(_)) {
         match engine_rpm(client, ctx) {
             Some(0) => {}
             Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
             None => return Err(ui_error("engine-running", "no rpm from OBD")),
         }
     }
+    // The other units, ABS above all, only with the car standing (C-13).
+    if matches!(kind, consult::Kind::Unit(_)) {
+        let speed = client.current(0x0D).ok().and_then(|answers| {
+            answers
+                .iter()
+                .find(|a| a.ecu == ctx.info.ecu)
+                .and_then(|a| a.data.first().copied())
+        });
+        match speed {
+            Some(0) => {}
+            Some(v) => return Err(ui_error("not-standing", format!("{v} km/h"))),
+            None => return Err(ui_error("not-standing", "no speed from OBD")),
+        }
+    }
     let what = match kind {
         consult::Kind::Short => "probe",
         consult::Kind::Bitmaps => "bitmap probe",
-        consult::Kind::Tcm => "TCM probe",
+        consult::Kind::Unit(consult::TCM) => "TCM probe",
+        consult::Kind::Unit(consult::ABS) => "ABS probe",
+        consult::Kind::Unit(_) => "AWD probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what}\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -1138,7 +1156,9 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         match kind {
             consult::Kind::Short => "",
             consult::Kind::Bitmaps => " CIDs",
-            consult::Kind::Tcm => " TCM",
+            consult::Kind::Unit(consult::TCM) => " TCM",
+            consult::Kind::Unit(consult::ABS) => " ABS",
+            consult::Kind::Unit(_) => " AWD",
         }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
@@ -1181,7 +1201,9 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         kind: match kind {
             consult::Kind::Short => "short",
             consult::Kind::Bitmaps => "bitmaps",
-            consult::Kind::Tcm => "tcm",
+            consult::Kind::Unit(consult::TCM) => "tcm",
+            consult::Kind::Unit(consult::ABS) => "abs",
+            consult::Kind::Unit(_) => "awd",
         },
         end,
         last_cid: probe.last_cid().map(|x| format!("{x:04X}")),

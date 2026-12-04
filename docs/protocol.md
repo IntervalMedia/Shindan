@@ -446,6 +446,24 @@ probe, it stops at the first two silences in a row: no TCM restart is gone past.
 output speed, `1104` turbine speed, `1106` front carrier, `1108` converter slip, `110B`/`110C` ATF
 temperatures, A − 40 °C) is a lead to check against the run, not a formula to use.
 
+### 11.11 C-13: ABS/VDC and AWD, first look
+
+**Since 0.19.0.** The same probe as C-12 (`consult::Kind::Unit`, the same allow-list
+`consult::is_allowed_unit`, `11xx`–`13xx` only, stop at the first silence), at two more addresses:
+ABS/VDC `28` and AWD `22`. A 2003 FX35 owner read the ABS part number with NDS II over K-line
+(Nisscan forum, 2013); NDS II uses `28` from `FC`; the factory transfer manual gives the AWD ECU its
+own CONSULT-II K-line terminal (TF-41), and a Murano Z50 logger reads it at `22`. None is confirmed
+on this car.
+
+Stricter than C-12: the car must stand (OBD `0D` = 0) as well as the engine be off. The factory
+manual warns that diagnosis may light the ABS, VDC OFF and SLIP lamps (BRC-40), and another Nissan
+manual says its ABS suspends control during diagnosis: so never while moving, no live data, no
+fault codes, no `AC`, no repeated wake-ups. The lamps go out after switching the ignition off and on.
+
+Leads to check against a run, not formulas to use: AWD `1110` ETS SOLENOID, 1 byte × 0.02 A (Murano
+logger); TF-42 gives about 2.0 A in its stated condition. Wheel speeds, steering angle, yaw,
+accelerations and brake pressure are named in the manual (BRC-44…46, TF-42, 45) without CIDs.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read

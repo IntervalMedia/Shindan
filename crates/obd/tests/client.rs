@@ -597,24 +597,70 @@ fn tcm_probe_asks_address_18_and_only_its_list() {
     let (mut client, _) =
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
-    let probe = consult::probe_kind(client.bus_mut(), Wake::Break, consult::Kind::Tcm, &mut |_, _| {})
-        .expect("probe");
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(consult::TCM),
+        &mut |_, _| {},
+    )
+    .expect("probe");
     assert_eq!(probe.ecu, consult::TCM);
     assert_eq!(probe.tester, Some(0xFC));
     assert_eq!(probe.listed, vec![0x1101, 0x130D]);
     assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
     assert!(probe.to_text().starts_with("session: ECU 18"));
     let sent = &client.link_mut().received[before..];
-    assert!(sent.iter().all(|p| consult::is_allowed_tcm(p)), "{sent:02X?}");
+    assert!(sent.iter().all(|p| consult::is_allowed_unit(p)), "{sent:02X?}");
     assert!(!sent.iter().any(|p| p[..] == [0x22, 0x14, 0x00, 0x04, 0x01]));
+}
+
+#[test]
+fn abs_and_awd_probes_ask_their_own_address() {
+    for unit in [consult::ABS, consult::AWD] {
+        let mut cfg = SimConfig::demo();
+        cfg.consult.as_mut().expect("consult").address = Some(unit);
+        let (mut client, _) =
+            Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+        let before = client.link_mut().received.len();
+        let probe = consult::probe_kind(
+            client.bus_mut(),
+            Wake::Break,
+            consult::Kind::Unit(unit),
+            &mut |_, _| {},
+        )
+        .expect("probe");
+        assert_eq!(probe.ecu, unit);
+        assert_eq!(probe.listed, vec![0x1101, 0x130D]);
+        assert!(client.link_mut().received[before..]
+            .iter()
+            .all(|p| consult::is_allowed_unit(p)));
+    }
+}
+
+#[test]
+fn a_probe_refuses_an_address_that_is_not_a_unit() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    assert!(consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(0x33),
+        &mut |_, _| {}
+    )
+    .is_err());
 }
 
 #[test]
 fn tcm_probe_on_an_ecu_without_tcm_hears_nothing() {
     let (mut client, _) =
         Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
-    let probe = consult::probe_kind(client.bus_mut(), Wake::Break, consult::Kind::Tcm, &mut |_, _| {})
-        .expect("probe");
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(consult::TCM),
+        &mut |_, _| {},
+    )
+    .expect("probe");
     assert_eq!(probe.tester, None);
     assert!(probe.entries.is_empty());
 }
@@ -628,8 +674,13 @@ fn tcm_probe_stops_at_the_first_silence() {
     c.restarts_at = Some(0x1105);
     let (mut client, _) =
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
-    let probe = consult::probe_kind(client.bus_mut(), Wake::Break, consult::Kind::Tcm, &mut |_, _| {})
-        .expect("probe");
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(consult::TCM),
+        &mut |_, _| {},
+    )
+    .expect("probe");
     assert!(probe.restarts.is_empty(), "no restart is gone past");
     assert!(matches!(probe.end, consult::End::EcuSilent(_)));
 }

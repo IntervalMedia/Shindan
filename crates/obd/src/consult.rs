@@ -21,6 +21,12 @@ pub const ECM: u8 = 0x10;
 /// Physical address of the transmission ECU (TCM) in Nissan tools (C-12, docs/protocol.md §11.10).
 /// Not confirmed on the FX35 before the first C-12 run.
 pub const TCM: u8 = 0x18;
+/// ABS/VDC ECU in Nissan tools (C-13, §11.11); a 2003 FX35 owner reached it with NDS II.
+pub const ABS: u8 = 0x28;
+/// AWD (ALL MODE 4WD) ECU in Nissan tools (C-13); not confirmed on the FX35.
+pub const AWD: u8 = 0x22;
+/// The units other than the engine ECU a first look may wake (C-12, C-13).
+pub const UNITS: [u8; 3] = [TCM, ABS, AWD];
 /// Tester address Nissan tools use [NISPROG].
 pub const TESTER: u8 = 0xFC;
 /// The OBD tester address, tried second (our choice, §11 C-1).
@@ -127,7 +133,7 @@ pub struct Entry {
 /// Everything the probe saw.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Probe {
-    /// The ECU asked: [`ECM`] or [`TCM`].
+    /// The ECU asked: [`ECM`] or one of [`UNITS`].
     pub ecu: u8,
     /// Tester address the ECU answered (`None`: no answer to either).
     pub tester: Option<u8>,
@@ -303,19 +309,19 @@ pub enum Kind {
     /// as `22 hh ll 04 01`. Nothing the ECU does not list is asked. The listed CIDs that answer are
     /// read twice more, so values that move show it in one report.
     Bitmaps,
-    /// C-12: the same on the transmission ECU ([`TCM`]), for `11xx`, `12xx` and `13xx` only. It stops
-    /// at the first silence: no restart is gone past.
-    Tcm,
+    /// C-12, C-13: the same on another unit (one of [`UNITS`]), for `11xx`, `12xx` and `13xx` only.
+    /// It stops at the first silence: no restart is gone past.
+    Unit(u8),
 }
 
 /// First bitmap of each chain (C-11). `10xx` is refused on the FX35; `15xx` was never probed.
 pub const BITMAP_BASES: [u16; 6] = [0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500];
-/// First bitmaps asked of the transmission ECU (C-12).
-pub const TCM_BITMAP_BASES: [u16; 3] = [0x1100, 0x1200, 0x1300];
+/// First bitmaps asked of the other units (C-12, C-13).
+pub const UNIT_BITMAP_BASES: [u16; 3] = [0x1100, 0x1200, 0x1300];
 
-/// The allow-list of the transmission ECU (C-12): start, ECU ID, `22` with the Nissan tail on
+/// The allow-list of the other units (C-12, C-13): start, ECU ID, `22` with the Nissan tail on
 /// `11xx`–`13xx`, end. Nothing else, whatever [`is_allowed`] lets through for the engine ECU.
-pub fn is_allowed_tcm(payload: &[u8]) -> bool {
+pub fn is_allowed_unit(payload: &[u8]) -> bool {
     is_allowed(payload)
         && matches!(
             payload,
@@ -371,7 +377,11 @@ pub fn probe_with<L: Link>(
     progress: &mut dyn FnMut(usize, usize),
     stop: &dyn Fn() -> bool,
 ) -> kline::Result<Probe> {
-    let ecu = if kind == Kind::Tcm { TCM } else { ECM };
+    let ecu = match kind {
+        Kind::Unit(a) if UNITS.contains(&a) => a,
+        Kind::Unit(a) => return Err(Error::Framing(format!("not a unit address: {a:02X}"))),
+        _ => ECM,
+    };
     let mut out = Probe {
         ecu,
         ..Probe::default()
@@ -408,9 +418,9 @@ pub fn probe_with<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
         Kind::Bitmaps => list.extend(BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
-        Kind::Tcm => list.extend(TCM_BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
+        Kind::Unit(_) => list.extend(UNIT_BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
     }
-    let max_restarts = if kind == Kind::Tcm { 0 } else { MAX_RESTARTS };
+    let max_restarts = if ecu == ECM { MAX_RESTARTS } else { 0 };
     list.retain(|r| r.cid().is_none_or(|c| !RESTARTS_ECU.contains(&c)));
     let mut total = list.len() + 1;
     let mut done = 0;
@@ -533,8 +543,8 @@ fn read<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
 /// One request of the probe; true if the answer was positive.
 fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline::Result<bool> {
     let payload = r.payload();
-    let allowed = if out.ecu == TCM {
-        is_allowed_tcm(&payload)
+    let allowed = if out.ecu != ECM {
+        is_allowed_unit(&payload)
     } else {
         is_allowed(&payload)
     };
@@ -691,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tcm_gets_only_its_own_list() {
+    fn the_units_get_only_their_own_list() {
         for ok in [
             &[0x81][..],
             &[0x1A, 0x81],
@@ -699,7 +709,7 @@ mod tests {
             &[0x22, 0x13, 0x0D, 0x04, 0x01],
             &[0x82],
         ] {
-            assert!(is_allowed_tcm(ok), "{ok:02X?}");
+            assert!(is_allowed_unit(ok), "{ok:02X?}");
         }
         for no in [
             &[0x1A, 0x80][..],
@@ -712,7 +722,7 @@ mod tests {
             &[0x30, 0x00],
             &[0x14, 0xFF, 0x00],
         ] {
-            assert!(!is_allowed_tcm(no), "{no:02X?}");
+            assert!(!is_allowed_unit(no), "{no:02X?}");
         }
     }
 

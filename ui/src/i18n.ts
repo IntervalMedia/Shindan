@@ -74,6 +74,7 @@ const ru = {
     "engine-running-clear": "Коды стираются только при заглушенном двигателе: зажигание включено, мотор не работает (так по руководству, EC-80).",
     "engine-running": "Номера параметров читаются только при заглушенном двигателе: зажигание включено, мотор не работает.",
     "cid-range": "Этого номера параметра нет в списке",
+    "not-standing": "Только когда машина стоит, двигатель заглушен, зажигание включено.",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
 
@@ -452,11 +453,15 @@ const ru = {
     safe: "Только запросы чтения: ничего не стирается и не записывается.",
     run: "Запустить разведку",
     runBitmaps: "Номера параметров по маскам",
-    runTcm: "Блок коробки передач",
-    tcmHint: "Только при заглушенном двигателе. Знакомство с блоком коробки (адрес 18): номер блока, маски номеров 1100, 1200, 1300 и номера, которые блок в них перечислит. При первом же молчании разведка останавливается.",
-    answeredTcm: (id: string | null, listed: number, n: number) =>
-      `Блок коробки ответил${id ? `, номер ${id}` : ""}. В масках перечислено номеров: ${listed}, ответили: ${n}.`,
-    silentTcm: "Блок коробки не ответил на адрес 18. Подробности — в отчёте.",
+    units: {
+      tcm: { run: "Блок коробки передач", name: "Блок коробки", addr: "18", hint: "Знакомство с блоком коробки (адрес 18): номер блока, маски номеров 1100, 1200, 1300 и номера, которые он в них перечислит." },
+      abs: { run: "Блок ABS/VDC", name: "Блок ABS/VDC", addr: "28", hint: "Знакомство с блоком ABS/VDC (адрес 28): номер блока, маски номеров и номера, которые он перечислит. Во время диагностики могут загореться лампы ABS, VDC OFF и SLIP — после выключения и включения зажигания они гаснут." },
+      awd: { run: "Блок полного привода", name: "Блок полного привода", addr: "22", hint: "Знакомство с блоком полного привода (адрес 22): номер блока, маски номеров и номера, которые он перечислит." },
+    } as Record<string, { run: string; name: string; addr: string; hint: string }>,
+    unitRule: "Только когда машина стоит, двигатель заглушен, зажигание включено. При первом же молчании блока разведка останавливается.",
+    answeredUnit: (name: string, id: string | null, listed: number, n: number) =>
+      `${name} ответил${id ? `, номер ${id}` : ""}. В масках перечислено номеров: ${listed}, ответили: ${n}.`,
+    silentUnit: (name: string, addr: string) => `${name} не ответил на адрес ${addr}. Подробности — в отчёте.`,
     bitmapsHint: "Только при заглушенном двигателе. Блок сам перечисляет свои номера в масках 1000, 1100 … 1500; читаются только они (около минуты). Номера, которые перезагружают блок, не спрашиваются.",
     stop: "Стоп",
     stopping: "останавливаю…",
@@ -667,6 +672,7 @@ const en: Dict = {
     "engine-running-clear": "Codes are cleared only with the engine stopped: ignition on, engine off (as the manual says, EC-80).",
     "engine-running": "Parameter numbers are read only with the engine stopped: ignition on, engine off.",
     "cid-range": "This parameter number is not on the list",
+    "not-standing": "Only with the car standing, engine off, ignition on.",
     internal: "Internal error",
   },
 
@@ -1044,11 +1050,15 @@ const en: Dict = {
     safe: "Read requests only: nothing is cleared or written.",
     run: "Run the probe",
     runBitmaps: "Parameter numbers by bitmaps",
-    runTcm: "Transmission ECU",
-    tcmHint: "Engine off only. A first look at the transmission ECU (address 18): its number, the bitmaps 1100, 1200, 1300 and the numbers it lists in them. The probe stops at the first silence.",
-    answeredTcm: (id, listed, n) =>
-      `The transmission ECU answered${id ? `, number ${id}` : ""}. Numbers listed in the bitmaps: ${listed}; answered: ${n}.`,
-    silentTcm: "The transmission ECU did not answer at address 18. Details are in the report.",
+    units: {
+      tcm: { run: "Transmission ECU", name: "The transmission ECU", addr: "18", hint: "A first look at the transmission ECU (address 18): its number, the bitmaps 1100, 1200, 1300 and the numbers it lists in them." },
+      abs: { run: "ABS/VDC ECU", name: "The ABS/VDC ECU", addr: "28", hint: "A first look at the ABS/VDC ECU (address 28): its number, its bitmaps and the numbers it lists. The ABS, VDC OFF and SLIP lamps may light during diagnosis; they go out after switching the ignition off and on." },
+      awd: { run: "AWD ECU", name: "The AWD ECU", addr: "22", hint: "A first look at the AWD ECU (address 22): its number, its bitmaps and the numbers it lists." },
+    },
+    unitRule: "Only with the car standing, engine off, ignition on. The probe stops at the first silence.",
+    answeredUnit: (name, id, listed, n) =>
+      `${name} answered${id ? `, number ${id}` : ""}. Numbers listed in the bitmaps: ${listed}; answered: ${n}.`,
+    silentUnit: (name, addr) => `${name} did not answer at address ${addr}. Details are in the report.`,
     bitmapsHint: "Engine off only. The ECU lists its numbers in the bitmaps 1000, 1100 … 1500; only those are read (about a minute). Numbers that restart the ECU are never asked.",
     stop: "Stop",
     stopping: "stopping…",
