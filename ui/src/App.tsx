@@ -6,6 +6,7 @@ import { Analysis } from "./Analysis";
 import { Codes } from "./Codes";
 import { buildReport, reportName } from "./report";
 import { Consult } from "./Consult";
+import { ConsultLive } from "./ConsultLive";
 import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
 import { DriveCycle } from "./driveCycle";
@@ -34,7 +35,9 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive">("codes");
+  /// Consult II live data runs: the link is busy until it stops.
+  const [consultLive, setConsultLive] = useState(false);
   const [codes, setCodes] = useState<CodesInfo | null>(null);
   const [tests, setTests] = useState<TestsInfo | null>(null);
   const [reading, setReading] = useState(false);
@@ -160,7 +163,7 @@ export function App() {
       const defaults = ["rpm", "speed", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
       setSelected(info.params.filter((p) => defaults.includes(p.id)).map((p) => p.id));
       if (as === "consult") {
-        setTab("consult");
+        setTab("consultLive");
       } else {
         setTab("codes");
         void readCodes();
@@ -175,6 +178,11 @@ export function App() {
 
   const disconnect = async () => {
     try {
+      // Consult II live data holds the link: stop it first, it hands OBD back by itself.
+      if (consultLive) {
+        await backend.consultLiveStop();
+        setConsultLive(false);
+      }
       const file = await backend.disconnect();
       if (file) setNotice(`${t.live.saved}: ${file}`);
     } catch (e) {
@@ -484,7 +492,7 @@ export function App() {
                     {t.report.button}
                   </button>
                 )}
-                <button className="secondary" onClick={switchMode} disabled={busy}>
+                <button className="secondary" onClick={switchMode} disabled={busy || consultLive}>
                   {mode === "obd" ? t.modes.toConsult : t.modes.toObd}
                 </button>
                 <button className="secondary" onClick={disconnect}>
@@ -494,7 +502,7 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(mode === "consult" ? (["consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
+              {(mode === "consult" ? (["consultLive", "consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
                   {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
@@ -506,7 +514,8 @@ export function App() {
             {tab === "codes" && (
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
-            {tab === "consult" && <Consult t={t} live={live} onError={setError} />}
+            {tab === "consult" && <Consult t={t} live={live || consultLive} onError={setError} />}
+            {tab === "consultLive" && <ConsultLive t={t} onError={setError} onRunning={setConsultLive} />}
             {tab === "tests" && <Tests t={t} lang={lang} live={live} info={tests} onInfo={setTests} onError={setError} />}
             {tab === "analysis" && (
               <div className="panel">

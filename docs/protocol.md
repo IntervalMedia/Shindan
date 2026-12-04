@@ -375,6 +375,16 @@ still meets a restart (two requests without an answer), the first of the two is 
 it is recorded and skipped, the probe waits 3 s, wakes the ECM again and asks the second one again —
 at most 5 times per run; the report lists them. Number probes still run only with the engine off.
 
+### 11.8 C-10: live data
+
+**Approved 2026-12-04, on the allow-list since 0.14.0.** The "Live data" tab of the Consult II mode
+reads the CIDs the user ticks, in turn, with `22 hh ll 04 01`, until Stop; then `82`, and OBD is
+woken again. Only CIDs of `consult::LIVE_CIDS` — 27 that answered on the FX35 ECM with the engine off
+(§11.6a) and are not in `RESTARTS_ECU` — so the engine may run: nothing unknown is read. Three
+requests in a row without an answer end it with a message. The bytes go to `Consult II\<time>
+live.csv` (`t_ms;cid;data`). Each value is shown with its bytes and its status: checked against OBD
+on this car, a candidate formula from another Nissan, or bytes of unknown meaning (§11.7).
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read

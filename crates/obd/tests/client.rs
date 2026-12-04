@@ -742,3 +742,34 @@ fn mode_06_bitmap_as_the_fx35_sends_it() {
         ]
     );
 }
+
+#[test]
+fn consult_live_reads_only_its_list() {
+    let mut cfg = SimConfig::demo();
+    cfg.consult.as_mut().expect("consult").cids.insert(0x1201);
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let live = consult::open_live(client.bus_mut(), Wake::Break)
+        .expect("open")
+        .expect("session");
+    assert_eq!(live.tester, 0xFC);
+    for _ in 0..3 {
+        match consult::read_live(client.bus_mut(), 0x1201).expect("read") {
+            consult::Reply::Positive(d) => assert_eq!(d.len(), 2),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(
+        consult::read_live(client.bus_mut(), 0x12DF).is_err(),
+        "restarts the ECU"
+    );
+    assert!(
+        consult::read_live(client.bus_mut(), 0x1300).is_err(),
+        "not on the list"
+    );
+    consult::close_live(client.bus_mut());
+    let sent = &client.link_mut().received[before..];
+    assert!(sent.iter().all(|p| consult::is_allowed(p)));
+    assert_eq!(sent.last().map(|p| p[..].to_vec()), Some(vec![0x82]));
+}

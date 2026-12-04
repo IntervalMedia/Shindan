@@ -110,7 +110,7 @@ const ru = {
     cvnReading: "жду ответа блока, до 30 с…",
     cvnNone: "блок не ответил за 30 с",
   },
-  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Consult II" },
+  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Разведка", consultLive: "Живые данные" },
 
   ref: {
     idle: "х.х.",
@@ -390,6 +390,20 @@ const ru = {
       `Блок ${ecu} отказал (код ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": сейчас нельзя. Заглушите двигатель, зажигание оставьте включённым." : "."}`,
     noAnswer: "Блок не ответил. Прочитайте коды ещё раз: если они на месте, повторите.",
   },
+  consultLive: {
+    title: "Consult II: живые данные",
+    hint: "Значения блока двигателя по протоколу Nissan — то, чего нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Читаются только номера, которые уже ответили при заглушенном моторе; можно с работающим двигателем. Пока идёт чтение, OBD отключён и вернётся сам после «Стоп».",
+    start: "Старт",
+    stop: "Стоп",
+    stopping: "останавливаю…",
+    record: "Записывать (CSV)",
+    rate: (r: string) => `${r} значений/с`,
+    file: (f: string) => `Запись: Consult II\\${f}`,
+    status: { checked: "сверено", candidate: "кандидат", raw: "байты" } as Record<string, string>,
+    choose: (n: number) => `Параметры (${n})`,
+    speedHint: "Чем меньше параметров, тем чаще обновляется каждый: блок отвечает примерно на 7 запросов в секунду.",
+    note: "«Сверено» — значение совпало с OBD на этой машине. «Кандидат» — формула с другой машины Nissan, её ещё нужно проверить. «Байты» — смысл пока неизвестен, показаны сырые данные. Номера 12AF, 12BF, 12DF перезагружают блок и не читаются никогда.",
+  },
   consult: {
     title: "Consult II: разведка",
     intro: "Первый шаг к данным Nissan Consult II. Программа спросит блок двигателя, отвечает ли он по Consult II и какие наборы данных у него есть. Полученные байты пока ничего не значат: их смысл установим, сравнив с OBD-значениями и с таблицей руководства.",
@@ -602,7 +616,7 @@ const en: Dict = {
     cvnReading: "waiting for the ECU, up to 30 s…",
     cvnNone: "no answer in 30 s",
   },
-  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Consult II" },
+  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Probe", consultLive: "Live data" },
 
   ref: {
     idle: "idle",
@@ -880,6 +894,20 @@ const en: Dict = {
     refused: (ecu, code) =>
       `ECU ${ecu} refused (code ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": not now. Stop the engine and leave the ignition on." : "."}`,
     noAnswer: "The ECU did not answer. Read the codes again; if they are still there, try once more.",
+  },
+  consultLive: {
+    title: "Consult II: live data",
+    hint: "Engine ECU values over the Nissan protocol — what OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. Only numbers that already answered with the engine off are read; the engine may run. While reading, OBD is off and comes back by itself after Stop.",
+    start: "Start",
+    stop: "Stop",
+    stopping: "stopping…",
+    record: "Record (CSV)",
+    rate: (r) => `${r} values/s`,
+    file: (f) => `Recording: Consult II\\${f}`,
+    status: { checked: "checked", candidate: "candidate", raw: "bytes" },
+    choose: (n) => `Parameters (${n})`,
+    speedHint: "The fewer parameters, the more often each updates: the ECU answers about 7 requests a second.",
+    note: "\"Checked\": the value matched OBD on this car. \"Candidate\": a formula from another Nissan, still to be checked. \"Bytes\": meaning not known yet, raw data shown. Numbers 12AF, 12BF, 12DF restart the ECU and are never read.",
   },
   consult: {
     title: "Consult II: probe",

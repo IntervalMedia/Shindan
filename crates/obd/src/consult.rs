@@ -506,6 +506,68 @@ fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
     Ok(positive)
 }
 
+// ---------------------------------------------------------------------------------------------
+// C-10: live data. The CIDs below answered on the FX35 ECM with the engine off (2026-12-04) and are
+// read again and again with `22 hh ll 04 01`, also with the engine running. Nothing else is sent.
+
+/// CIDs C-10 may read (`docs/protocol.md` §11.8). Every one answered `62` on the FX35 ECM; none is
+/// in [`RESTARTS_ECU`].
+pub const LIVE_CIDS: [u16; 27] = [
+    0x1101, 0x1102, 0x1103, 0x1106, 0x1107, 0x1108, 0x1109, 0x110A, 0x1110, 0x1111, 0x1123, 0x1124, 0x1125,
+    0x1126, 0x1135, 0x1136, 0x1137, 0x1201, 0x1204, 0x1206, 0x1207, 0x1208, 0x1209, 0x120D, 0x120E, 0x120F,
+    0x1210,
+];
+
+/// An open Consult II session for live data.
+pub struct Live {
+    pub tester: u8,
+    pub key_bytes: [u8; 2],
+}
+
+/// Ends an open OBD session (silence, P3max) and wakes the ECM by its own address, tester `FC`
+/// then `F1`. `Ok(None)`: it does not answer either.
+pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake) -> kline::Result<Option<Live>> {
+    if bus.session().is_some() {
+        bus.close();
+        bus.link_mut().sleep(SESSION_END);
+    }
+    for tester in [TESTER, TESTER_OBD] {
+        match bus.connect_to(Address::physical(ECM, tester), wake) {
+            Ok(s) => {
+                return Ok(Some(Live {
+                    tester,
+                    key_bytes: s.key_bytes,
+                }))
+            }
+            Err(e @ Error::Io(_)) => return Err(e),
+            Err(_) => {}
+        }
+    }
+    Ok(None)
+}
+
+/// One value: `22 hh ll 04 01`, only for a CID of [`LIVE_CIDS`]. Returns the data after `62 hh ll`.
+pub fn read_live<L: Link>(bus: &mut Bus<L>, cid: u16) -> kline::Result<Reply> {
+    if !LIVE_CIDS.contains(&cid) {
+        return Err(Error::Framing(format!("CID {cid:04X} is not on the C-10 list")));
+    }
+    let payload = ConsultRequest::CommonDataNissan(cid).payload();
+    if !is_allowed(&payload) {
+        return Err(Error::Framing(format!("refused to send {payload:02X?}")));
+    }
+    Ok(match exchange(bus, &payload)? {
+        Reply::Positive(d) if d.len() >= 3 && d[1..3] == payload[1..3] => Reply::Positive(d[3..].to_vec()),
+        Reply::Positive(d) => Reply::Failed(format!("answer for another CID: {d:02X?}")),
+        other => other,
+    })
+}
+
+/// Ends the session (`82`) and forgets it.
+pub fn close_live<L: Link>(bus: &mut Bus<L>) {
+    let _ = exchange(bus, &ConsultRequest::Stop.payload());
+    bus.close();
+}
+
 /// One request to the ECM; a garbled exchange is repeated once (every request here only reads).
 fn exchange<L: Link>(bus: &mut Bus<L>, payload: &[u8]) -> kline::Result<Reply> {
     let messages = match bus.request_sized(payload, &|_| None, Some(1)) {
@@ -528,6 +590,14 @@ fn exchange<L: Link>(bus: &mut Bus<L>, payload: &[u8]) -> kline::Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_cids_are_allowed_and_none_restarts_the_ecu() {
+        for c in LIVE_CIDS {
+            assert!(!RESTARTS_ECU.contains(&c));
+            assert!(is_allowed(&ConsultRequest::CommonDataNissan(c).payload()));
+        }
+    }
 
     #[test]
     fn only_the_probe_is_allowed() {

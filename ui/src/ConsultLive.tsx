@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react";
+import { asUiError, backend, type UiError } from "./api";
+import { DEFAULT_LIVE, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
+import type { Dict } from "./i18n";
+
+interface Props {
+  t: Dict;
+  onError(e: UiError | null): void;
+  /// Consult live data runs (the app keeps other commands off meanwhile).
+  onRunning(r: boolean): void;
+}
+
+const SELECT_KEY = "shindan.consultLive";
+
+function loadSelection(): number[] {
+  try {
+    const s = JSON.parse(localStorage.getItem(SELECT_KEY) ?? "null");
+    if (Array.isArray(s)) return s.filter((x) => LIVE_CIDS.some((c) => c.cid === x));
+  } catch {
+    // default below
+  }
+  return DEFAULT_LIVE;
+}
+
+/// The decoded value, or for an unknown CID the raw number (1 or 2 bytes), so a trend still shows.
+function value(info: CidInfo, data: number[]): string {
+  if (!info.decode) return String(data.length >= 2 ? data[0] * 256 + data[1] : (data[0] ?? 0));
+  return info.decode(data).toFixed(info.digits ?? 0);
+}
+
+export function ConsultLive({ t, onError, onRunning }: Props) {
+  const C = t.consultLive;
+  const [selected, setSelected] = useState<number[]>(loadSelection);
+  const [running, setRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [record, setRecord] = useState(true);
+  const [file, setFile] = useState<string | null>(null);
+  const latest = useRef(new Map<number, { t: number; data: number[] }>());
+  const times = useRef<number[]>([]);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const subs = [
+      backend.onConsultSample((s) => {
+        latest.current.set(s.cid, { t: s.t, data: s.data });
+        times.current.push(performance.now());
+        if (times.current.length > 50) times.current.shift();
+      }),
+      backend.onConsultLiveEnded((e) => {
+        setRunning(false);
+        setStopping(false);
+        onRunning(false);
+        if (e.error) onError(e.error);
+      }),
+    ];
+    return () => subs.forEach((u) => u());
+  }, [onError, onRunning]);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 200);
+    return () => clearInterval(id);
+  }, [running]);
+
+  const toggle = (cid: number) => {
+    const next = selected.includes(cid) ? selected.filter((x) => x !== cid) : [...selected, cid];
+    setSelected(next);
+    try {
+      localStorage.setItem(SELECT_KEY, JSON.stringify(next));
+    } catch {
+      // not kept
+    }
+  };
+
+  const start = async () => {
+    onError(null);
+    latest.current.clear();
+    times.current = [];
+    try {
+      const order = LIVE_CIDS.filter((c) => selected.includes(c.cid)).map((c) => hexCid(c.cid));
+      setFile(await backend.consultLiveStart(order, record));
+      setRunning(true);
+      onRunning(true);
+    } catch (e) {
+      onError(asUiError(e));
+    }
+  };
+
+  const stop = () => {
+    setStopping(true);
+    void backend.consultLiveStop();
+  };
+
+  const rate = (() => {
+    const ts = times.current;
+    if (!running || ts.length < 2) return null;
+    return ((ts.length - 1) * 1000) / (ts[ts.length - 1] - ts[0]);
+  })();
+  const shown = LIVE_CIDS.filter((c) => selected.includes(c.cid));
+
+  return (
+    <div className="panel consult-live">
+      <h2>{C.title}</h2>
+      <p className="fine">{C.hint}</p>
+      <div className="panel-bar">
+        {running ? (
+          <button className="primary" onClick={stop} disabled={stopping}>
+            {stopping ? C.stopping : C.stop}
+          </button>
+        ) : (
+          <button className="primary" onClick={start} disabled={selected.length === 0}>
+            {C.start}
+          </button>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={record} disabled={running} onChange={(e) => setRecord(e.target.checked)} />
+          {C.record}
+        </label>
+        {rate !== null && <span className="muted num">{C.rate(rate.toFixed(1))}</span>}
+        {running && file && <span className="muted">{C.file(file)}</span>}
+      </div>
+
+      <div className="tiles">
+        {shown.map((c) => {
+          const s = latest.current.get(c.cid);
+          return (
+            <div key={c.cid} className={`tile cid-${c.status}`}>
+              <div className="tile-head">
+                <span className="tile-name" title={c.name}>
+                  {c.name}
+                </span>
+                <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
+              </div>
+              <span className="tile-value">
+                <b className="num">{s ? value(c, s.data) : "—"}</b>
+                {c.unit && <small>{c.unit}</small>}
+              </span>
+              <span className="tile-ref num">
+                {hexCid(c.cid)}: {s ? hexBytes(s.data) : "—"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <details className="advanced" open={!running}>
+        <summary>{C.choose(selected.length)}</summary>
+        <div className="cid-pick">
+          {LIVE_CIDS.map((c) => (
+            <label key={c.cid} className="check">
+              <input type="checkbox" checked={selected.includes(c.cid)} disabled={running} onChange={() => toggle(c.cid)} />
+              <span className="num">{hexCid(c.cid)}</span> {c.name}
+            </label>
+          ))}
+        </div>
+        <p className="fine">{C.speedHint}</p>
+      </details>
+      <p className="fine">{C.note}</p>
+    </div>
+  );
+}

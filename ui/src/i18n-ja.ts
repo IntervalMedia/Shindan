@@ -107,7 +107,7 @@ export const ja: Dict = {
     cvnReading: "ECUの応答待ち（最大30秒）…",
     cvnNone: "30秒以内に応答なし",
   },
-  tabs: { codes: "コード", readiness: "レディネス", live: "ライブデータ", trends: "グラフ", consult: "Consult II", tests: "テスト", analysis: "分析" },
+  tabs: { codes: "コード", readiness: "レディネス", live: "ライブデータ", trends: "グラフ", consult: "調査", tests: "テスト", analysis: "分析", consultLive: "ライブデータ" },
 
   ref: {
     idle: "アイドル",
@@ -385,6 +385,20 @@ export const ja: Dict = {
     refused: (ecu, code) =>
       `ECU ${ecu} が拒否しました（コード ${code.toString(16).toUpperCase().padStart(2, "0")}）${code === 0x22 ? "：今はできません。エンジンを止め、イグニッションはONのままにしてください。" : "。"}`,
     noAnswer: "ECUが応答しませんでした。もう一度コードを読み、残っていれば再度お試しください。",
+  },
+  consultLive: {
+    title: "Consult II：ライブデータ",
+    hint: "日産プロトコルによるエンジンECUの値 — OBDにないもの：噴射時間、A/Fアルファ、バルブタイミング、スロットル電圧など。エンジン停止中にすでに応答した番号だけを読みます。エンジン稼働中も可。読み取り中はOBDが切れ、「停止」後に自動で戻ります。",
+    start: "開始",
+    stop: "停止",
+    stopping: "停止中…",
+    record: "記録（CSV）",
+    rate: (r) => `${r} 値/秒`,
+    file: (f) => `記録：Consult II\\${f}`,
+    status: { checked: "照合済み", candidate: "候補", raw: "バイト" },
+    choose: (n) => `パラメーター（${n}）`,
+    speedHint: "パラメーターが少ないほど各値の更新が速くなります。ECUは毎秒約7件に応答します。",
+    note: "「照合済み」：この車でOBDと一致。「候補」：他の日産車の式で、要確認。「バイト」：意味不明のため生データを表示。番号 12AF、12BF、12DF はECUを再起動させるため読みません。",
   },
   consult: {
     title: "Consult II：調査",

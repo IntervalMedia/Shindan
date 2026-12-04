@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -68,6 +68,8 @@ pub struct AppState {
     recording: Arc<Mutex<Option<String>>>,
     /// Set by the stop button of the Consult II probe; the worker is busy with the probe meanwhile.
     probe_stop: Arc<AtomicBool>,
+    /// Set by the stop button of Consult II live data (C-10).
+    consult_stop: Arc<AtomicBool>,
 }
 
 /// The file being recorded right now, if any.
@@ -93,6 +95,7 @@ enum Cmd {
     Probe(consult::Kind, u16, Sender<CmdResult<ProbeInfo>>),
     Tests(Sender<CmdResult<TestsInfo>>),
     Cvn(Sender<CmdResult<Vec<String>>>),
+    ConsultLive(Vec<u16>, bool, Sender<CmdResult<Option<String>>>),
     Close(Sender<Option<String>>),
 }
 
@@ -427,6 +430,7 @@ pub async fn connect(
         key_bytes: session.key_bytes,
         recording: state.recording.clone(),
         probe_stop: state.probe_stop.clone(),
+        consult_stop: state.consult_stop.clone(),
     };
     let join = std::thread::Builder::new()
         .name("k-line".into())
@@ -598,6 +602,171 @@ pub struct ClearInfo {
     ecus: Vec<ClearedEcu>,
     /// Codes read again right after.
     codes: Option<CodesInfo>,
+}
+
+/// C-10: Consult II live data — the chosen CIDs of [`consult::LIVE_CIDS`] read in turn until
+/// [`consult_live_stop`]. Answers once the session is open (with the CSV file name, if recording);
+/// samples come as `consult-sample`, the end as `consult-live-ended`. OBD comes back afterwards.
+#[tauri::command]
+pub async fn consult_live_start(
+    state: State<'_, AppState>,
+    cids: Vec<String>,
+    record: bool,
+) -> CmdResult<Option<String>> {
+    let mut list = Vec::new();
+    for c in &cids {
+        match u16::from_str_radix(c, 16) {
+            Ok(x) if consult::LIVE_CIDS.contains(&x) => list.push(x),
+            _ => return Err(ui_error("cid-range", format!("not on the C-10 list: {c}"))),
+        }
+    }
+    if list.is_empty() {
+        return Err(ui_error("cid-range", "no CIDs chosen"));
+    }
+    state.consult_stop.store(false, Ordering::SeqCst);
+    ask(state, move |reply| Cmd::ConsultLive(list, record, reply)).await?
+}
+
+#[tauri::command]
+pub fn consult_live_stop(state: State<'_, AppState>) {
+    state.consult_stop.store(true, Ordering::SeqCst);
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConsultSample {
+    /// Milliseconds since Consult live data started.
+    t: u64,
+    cid: u16,
+    data: Vec<u8>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConsultLiveEnded {
+    file: Option<String>,
+    error: Option<UiError>,
+}
+
+/// Three requests in a row without an answer end Consult live data (the ECU went away or restarted).
+const CONSULT_MISSES: u32 = 3;
+
+fn run_consult_live<L: Link>(
+    client: &mut Client<L>,
+    ctx: &Context,
+    cids: Vec<u16>,
+    record: bool,
+    reply: Sender<CmdResult<Option<String>>>,
+) {
+    let opened = consult::open_live(client.bus_mut(), ctx.wake);
+    let mut csv = None;
+    let file = match &opened {
+        Ok(Some(_)) if record => {
+            let name = format!("{} live.csv", Local::now().format("%Y-%m-%d %H-%M-%S"));
+            match files::app_dir(&ctx.app, CONSULT_DIR)
+                .and_then(|d| File::create(d.join(&name)).map_err(|e| ui_error("files", e.to_string())))
+            {
+                Ok(f) => {
+                    let mut w = BufWriter::new(f);
+                    let _ = writeln!(w, "t_ms;cid;data");
+                    csv = Some(w);
+                    Some(name)
+                }
+                Err(e) => {
+                    applog::write(&format!("Consult live: recording failed: {}", e.message));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    let start_err = match opened {
+        Ok(Some(l)) => {
+            applog::write(&format!(
+                "Consult II live data: {} CIDs, tester {:02X}{}",
+                cids.len(),
+                l.tester,
+                file.as_deref()
+                    .map(|f| format!(", recording {f}"))
+                    .unwrap_or_default()
+            ));
+            let _ = reply.send(Ok(file.clone()));
+            None
+        }
+        Ok(None) => Some(ui_error("no-answer", "the ECM did not answer Consult II")),
+        Err(e) => Some(e.into()),
+    };
+    let mut error = None;
+    if let Some(e) = start_err {
+        applog::write(&format!("Consult II live data: {}", e.message));
+        let _ = reply.send(Err(e));
+    } else {
+        let start = Instant::now();
+        let mut misses = 0;
+        'run: loop {
+            for &cid in &cids {
+                if ctx.consult_stop.load(Ordering::SeqCst) {
+                    break 'run;
+                }
+                let t = start.elapsed().as_millis() as u64;
+                match consult::read_live(client.bus_mut(), cid) {
+                    Ok(consult::Reply::Positive(data)) => {
+                        misses = 0;
+                        if let Some(w) = csv.as_mut() {
+                            let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
+                            let _ = writeln!(w, "{t};{cid:04X};{hex}");
+                        }
+                        let _ = ctx.app.emit("consult-sample", ConsultSample { t, cid, data });
+                    }
+                    Ok(consult::Reply::Negative(_)) => misses = 0,
+                    Ok(_) => {
+                        misses += 1;
+                        if misses >= CONSULT_MISSES {
+                            error = Some(ui_error(
+                                "no-answer",
+                                format!("the ECM stopped answering (last CID {cid:04X})"),
+                            ));
+                            break 'run;
+                        }
+                    }
+                    Err(e) => {
+                        error = Some(e.into());
+                        break 'run;
+                    }
+                }
+            }
+        }
+        consult::close_live(client.bus_mut());
+        if let Some(mut w) = csv.take() {
+            let _ = w.flush();
+        }
+        applog::write(&format!(
+            "Consult II live data stopped{}",
+            error
+                .as_ref()
+                .map(|e| format!(": {}", e.message))
+                .unwrap_or_default()
+        ));
+    }
+    // OBD again, as after a probe.
+    let mut back = false;
+    for _ in 0..3 {
+        if client
+            .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
+            .is_ok()
+        {
+            back = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if !back {
+        applog::write("Consult II live data: OBD did not come back");
+        error.get_or_insert(ui_error("no-answer", "OBD did not come back after Consult II"));
+    }
+    let _ = ctx
+        .app
+        .emit("consult-live-ended", ConsultLiveEnded { file, error });
 }
 
 /// CVN once more (O-9): SAE J1979 lets an ECU take a while to compute it, and a tester ask again
@@ -1045,6 +1214,7 @@ struct Context {
     key_bytes: [u8; 2],
     recording: Arc<Mutex<Option<String>>>,
     probe_stop: Arc<AtomicBool>,
+    consult_stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1135,6 +1305,9 @@ fn restore<L: Link>(
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
                 Cmd::Cvn(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
+                Cmd::ConsultLive(_, _, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
             }
@@ -1341,6 +1514,15 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;
                 let _ = reply.send(r);
+            }
+            Some(Cmd::ConsultLive(cids, record, reply)) => {
+                if live.is_some() {
+                    let _ = reply.send(Err(ui_error("busy", "live data is running")));
+                } else {
+                    run_consult_live(&mut client, &ctx, cids, record, reply);
+                }
+                quiet_since = Instant::now();
+                keep_alive_misses = 0;
             }
             Some(Cmd::Cvn(reply)) => {
                 let r = if live.is_some() {

@@ -201,6 +201,11 @@ export interface Backend {
   readTests(): Promise<TestsInfo>;
   /// CVN again, patiently (up to 30 s); empty if the ECU still gives none.
   readCvn(): Promise<string[]>;
+  /// C-10: Consult II live data for these CIDs (hex); the CSV file name if recording.
+  consultLiveStart(cids: string[], record: boolean): Promise<string | null>;
+  consultLiveStop(): Promise<void>;
+  onConsultSample(f: (s: { t: number; cid: number; data: number[] }) => void): () => void;
+  onConsultLiveEnded(f: (e: { file: string | null; error: UiError | null }) => void): () => void;
   /// Writes a report (`report`, .html, into Reports) or a CSV export (`csv`, into Exports); opens it if asked.
   saveFile(kind: "report" | "csv", name: string, content: string, open: boolean): Promise<string>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
@@ -251,6 +256,10 @@ const tauriBackend: Backend = {
   clearCodes: () => invoke("clear_codes"),
   readTests: () => invoke("read_tests"),
   readCvn: () => invoke("read_cvn"),
+  consultLiveStart: (cids, record) => invoke("consult_live_start", { cids, record }),
+  consultLiveStop: () => invoke("consult_live_stop"),
+  onConsultSample: (f) => sub("consult-sample", f),
+  onConsultLiveEnded: (f) => sub("consult-live-ended", f),
   saveFile: (kind, name, content, open) => invoke("save_file", { kind, name, content, open }),
   consultProbe: (kind, from) => invoke("consult_probe", { kind, from: from ?? null }),
   consultStop: () => invoke("consult_stop"),

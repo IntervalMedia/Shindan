@@ -31,6 +31,8 @@ fn main() {
             session::consult_stop,
             session::read_tests,
             session::read_cvn,
+            session::consult_live_start,
+            session::consult_live_stop,
             files::save_file,
             files::delete_recording,
             files::trim_recording,

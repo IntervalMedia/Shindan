@@ -12,8 +12,8 @@ The program **reads** and never switches anything on in the car. The one thing i
 clearing the codes, only when you tell it to and after a confirmation.
 
 > The program covers standard OBD-II now. Nissan Consult II is in progress: the connect screen has a
-> separate "Nissan Consult II" mode marked "for the developer", with only a probe of the engine ECU
-> so far; Consult II data and the ABS unit come in later versions.
+> separate "Nissan Consult II" mode marked "for the developer": a probe of the engine ECU and the
+> first Consult live data (formulas still being checked); the ABS unit comes in later versions.
 
 ![Codes](docs/images/codes-en.png)
 

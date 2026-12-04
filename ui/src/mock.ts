@@ -124,6 +124,11 @@ const listeners = {
 };
 
 let timer: number | null = null;
+let mockConsultTimer = 0;
+let mockConsultT = 0;
+let mockConsultI = 0;
+const consultSampleListeners = new Set<(s: { t: number; cid: number; data: number[] }) => void>();
+const consultEndListeners = new Set<(e: { file: string | null; error: null }) => void>();
 let mockProbeStop = false;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -185,6 +190,29 @@ export const mockBackend: Backend = {
   saveFile: async (_kind, name) => {
     await wait(200);
     return name;
+  },
+  consultLiveStart: async (cids, record) => {
+    await wait(300);
+    mockConsultTimer = window.setInterval(() => {
+      mockConsultT += 130;
+      const cid = parseInt(cids[mockConsultI++ % cids.length], 16);
+      const rpm = 650 + Math.round(Math.sin(mockConsultT / 2000) * 30);
+      const data = cid === 0x1201 ? [(rpm / 12.5) >> 8, Math.round(rpm / 12.5) & 0xff] : cid >= 0x1200 ? [0x01, 0x2c] : [0x81];
+      consultSampleListeners.forEach((f) => f({ t: mockConsultT, cid, data }));
+    }, 130);
+    return record ? "2026-12-04 20-00-00 live.csv" : null;
+  },
+  consultLiveStop: async () => {
+    window.clearInterval(mockConsultTimer);
+    consultEndListeners.forEach((f) => f({ file: null, error: null }));
+  },
+  onConsultSample: (f) => {
+    consultSampleListeners.add(f);
+    return () => consultSampleListeners.delete(f);
+  },
+  onConsultLiveEnded: (f) => {
+    consultEndListeners.add(f);
+    return () => consultEndListeners.delete(f);
   },
   readCvn: async () => {
     await wait(1500);
