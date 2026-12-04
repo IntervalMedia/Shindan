@@ -1828,3 +1828,39 @@ button.primary.danger {
 .learn {
   max-width: 920px;
 }
+.switches {
+  list-style: none;
+  margin: 4px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+.switches li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+}
+.switches li.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.switches i {
+  font-style: normal;
+  font-family: var(--font-num);
+  width: 1.4em;
+  text-align: center;
+  border: 1px solid var(--line);
+}
+.switches li.on i {
+  background: var(--main);
+  color: var(--paper);
+  border-color: var(--main);
+}
+/* A switch tile is as tall as the bits the ECU supports: known with the first answer, then fixed. */
+.tile.switch-tile {
+  height: auto;
+  min-height: 104px;
+}

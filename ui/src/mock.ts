@@ -197,7 +197,18 @@ export const mockBackend: Backend = {
       mockConsultT += 130;
       const cid = parseInt(cids[mockConsultI++ % cids.length], 16);
       const rpm = 650 + Math.round(Math.sin(mockConsultT / 2000) * 30);
-      const data = cid === 0x1201 ? [(rpm / 12.5) >> 8, Math.round(rpm / 12.5) & 0xff] : cid >= 0x1200 ? [0x01, 0x2c] : [0x81];
+      // 13xx: the FX35 answers with the engine off (2026-12-04), the brake bits following a made-up pedal.
+      const brake = Math.floor(mockConsultT / 3000) % 2;
+      const sw: Record<number, number[]> = {
+        0x1302: [0x05, 0x3f], 0x1303: [0xf0, 0xf0], 0x1304: [0x90, 0x90], 0x1305: [0x68 | (brake << 2), 0x44],
+        0x1307: [0x00, 0x42], 0x1308: [0x00, 0x08], 0x1309: [0x10, 0x02], 0x130a: [0x10, 0x10],
+        0x130b: [0x00, 0x0f], 0x130c: [0x40, 0x65], 0x130d: [brake ? 0x20 : 0x10, 0x3f], 0x130e: [0x00, 0x3f],
+        0x130f: [0xdf, 0xff], 0x1310: [0x01, 0x03], 0x1313: [0x00, 0x07],
+      };
+      const data =
+        cid === 0x1201
+          ? [(rpm / 12.5) >> 8, Math.round(rpm / 12.5) & 0xff]
+          : sw[cid] ?? (cid >= 0x1400 ? [0x00] : cid >= 0x1200 ? [0x01, 0x2c] : [0x81]);
       consultSampleListeners.forEach((f) => f({ t: mockConsultT, cid, data }));
     }, 130);
     return record ? "2026-12-04 20-00-00 live.csv" : null;

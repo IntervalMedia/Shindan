@@ -455,6 +455,23 @@ Switches and relays are not among the 54; on other Nissans they sit in `13xx`. T
 (`docs/DIARY.md`, 2026-12-04 evening): 15 CIDs `1302`–`1305`, `1307`–`1310`, `1313` (2 bytes) and 27
 CIDs `1401`–`140D`, `1410`–`141D` (1 byte). C-10 reads them since 0.15.0 (§11.9).
 
+**`13xx` and `14xx` (research of 2026-12-04, not checked on the FX35 yet).** RomRaider's Nissan
+K-line logger reads `13xx` as two bytes: A = switch states, B = the bits the ECM supports, bit 0 the
+LSB; it finds the switch CIDs through the same `13xx` bitmaps. On the FX35 the 15 CIDs support 52
+bits. Bit names come from an older Nissan catalog printed by a scanner (row order, Cefiro A33 VQ20)
+checked against later Nissan CAN definitions (OBDb 370Z, Murano, Maxima, Altima, Xterra), some with
+the very same bytes as the FX35 (`1305` `68 44`, `1307` `00 42`, `130D` `10 3F`). Names are the
+manual's Data Monitor items (EC-128…EC-131): `1302` CLSD THL POS b0, START SIGNAL b1, P/N POSI SW
+b2, PW/ST SIGNAL b3, AIR COND SIG b4, LOAD SIGNAL b5; `1303` HO2S MNTR b4–b7; `1304` HEATER FAN SW
+b4, IGNITION SW b7; `1305` BRAKE SW b2, IDL A/V LEARN b6; `1307` AIR COND RLY b6; `1308` FUEL PUMP
+RLY b3; `1309` VENT CONT/V b1; `130A` THRTL RELAY b4; `130B` HO2S HTR b0–b3; `130C` readiness
+(catalyst b0, EVAP b2, HO2S b5, HO2S HTR b6 — exactly the four SRT groups of EC-74); `130D` ASCD
+MAIN/CANCEL/RESUME/SET b0–b3, BRAKE SW1 b4, BRAKE SW2 b5; `130E` ASCD and A/T overdrive b0–b5;
+`130F` communication status (names uncertain); `1313` cooling fan b0 (high?) and b2 (low?). `1310`
+and `1313` b1 unknown. Polarity of every bit is to be seen on the car. Older Nissan K-line scanners
+(TECU) list `2214` as freeze-frame data, separate from the live `2211`/`2212`/`2213`: `14xx` is most
+likely the freeze frame; its layout is unknown. `1421`–`1455` (unlisted) stay unread.
+
 Checked on the FX35 with the engine running (2026-12-04 evening, `docs/DIARY.md`): `1201`, `1204`,
 `1206`, `1207`, `1208`, `1123`, `1124`, `110A`, `1117`, `120F`, `120D`, `1135`, `1118`, `111A` with
 the formulas above (`1118` HO2S1 (B1), A/100 V). `1138` read only zeros and stays a candidate.

@@ -127,17 +127,21 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
         {shown.map((c) => {
           const s = latest.current.get(c.cid);
           return (
-            <div key={c.cid} className={`tile cid-${c.status}`}>
+            <div key={c.cid} className={`tile cid-${c.status}${c.switches ? " switch-tile" : ""}`}>
               <div className="tile-head">
                 <span className="tile-name" title={c.ref ? `${c.name} — ${c.ref}` : c.name}>
                   {c.name}
                 </span>
                 <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
               </div>
-              <span className="tile-value">
-                <b className={`num${c.bits ? " bits" : ""}`}>{s ? value(c, s.data) : "—"}</b>
-                {c.unit && <small>{c.unit}</small>}
-              </span>
+              {c.switches ? (
+                <Switches names={c.switches} data={s?.data} bit={C.bit} />
+              ) : (
+                <span className="tile-value">
+                  <b className={`num${c.bits ? " bits" : ""}`}>{s ? value(c, s.data) : "—"}</b>
+                  {c.unit && <small>{c.unit}</small>}
+                </span>
+              )}
               <span className="tile-ref num" title={c.ref}>
                 {hexCid(c.cid)}: {s ? hexBytes(s.data) : "—"}
                 {c.ref ? ` · ${c.ref}` : ""}
@@ -173,5 +177,25 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
       </details>
       <p className="fine">{C.note}</p>
     </div>
+  );
+}
+
+/// 13xx: A = states, B = the bits the ECM supports. Only supported bits are shown; before the first
+/// answer, the named ones.
+function Switches({ names, data, bit }: { names: Record<number, string>; data?: number[]; bit: (n: number) => string }) {
+  const [a, b] = data && data.length >= 2 ? data : [undefined, undefined];
+  const shown = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => (b === undefined ? n in names : (b >> n) & 1));
+  return (
+    <ul className="switches">
+      {shown.map((n) => {
+        const on = a !== undefined ? (a >> n) & 1 : null;
+        return (
+          <li key={n} className={on ? "on" : ""}>
+            <i>{on === null ? "·" : on ? "1" : "0"}</i>
+            {names[n] ?? bit(n)}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

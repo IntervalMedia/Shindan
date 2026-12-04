@@ -391,7 +391,7 @@ const ru = {
   },
   consultLive: {
     title: "Consult II: живые данные",
-    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx и 14xx показаны битами. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
+    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает. 14xx, скорее всего, стоп-кадр, показан битами. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
     start: "Старт",
     stop: "Стоп",
     stopping: "останавливаю…",
@@ -401,6 +401,7 @@ const ru = {
     status: { checked: "сверено", candidate: "кандидат", raw: "байты" } as Record<string, string>,
     choose: (n: number) => `Параметры (${n})`,
     presets: "Набор:",
+    bit: (n: number) => `бит ${n}`,
     presetMain: "основные",
     speedHint: "Чем меньше параметров, тем чаще обновляется каждый: блок отвечает примерно на 7 запросов в секунду.",
     note: "«Сверено» — значение совпало с OBD или руководством на FX35. «Кандидат» — формула с других Nissan, не сверена. «Байты» — смысл неизвестен, данные показаны как есть.",
@@ -941,7 +942,7 @@ const en: Dict = {
   },
   consultLive: {
     title: "Consult II: live data",
-    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx and 14xx are shown as bits. While reading, OBD is off; it comes back by itself after Stop.",
+    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports. 14xx is most likely the freeze frame, shown as bits. While reading, OBD is off; it comes back by itself after Stop.",
     start: "Start",
     stop: "Stop",
     stopping: "stopping…",
@@ -951,6 +952,7 @@ const en: Dict = {
     status: { checked: "checked", candidate: "candidate", raw: "bytes" },
     choose: (n) => `Parameters (${n})`,
     presets: "Set:",
+    bit: (n) => `bit ${n}`,
     presetMain: "main",
     speedHint: "The fewer parameters, the more often each updates: the ECU answers about 7 requests a second.",
     note: "\"Checked\": the value matched OBD or the manual on an FX35. \"Candidate\": a formula from other Nissans, not checked. \"Bytes\": meaning unknown, data shown as is.",
