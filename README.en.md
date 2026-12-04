@@ -62,6 +62,9 @@ should work the same way, since the protocols are standard; if you try one, plea
 - **Your own alarms:** a limit for any value; the tile blinks and the program beeps.
 - **Driving mode:** four big numbers on a dark screen, or a tachometer and speedometer like the
   cluster's; marks with F1–F4.
+- **ECU learning:** accelerator pedal released position, throttle valve closed position and idle air
+  volume, by the manual's procedures without CONSULT. The program guides step by step, counts the
+  seconds and checks the result through live data; it sends nothing to the car.
 - **Recordings:** each drive is saved by itself, with marks; search, trim, delete (to a `Deleted`
   folder, not for good). If the link drops, the program restores it by itself for up to a minute
   and the recording goes on.

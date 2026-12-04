@@ -11,6 +11,7 @@ import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
 import { DriveCycle } from "./driveCycle";
 import { DriveCycleView } from "./DriveCycleView";
+import { Learn } from "./Learn";
 import { ecuName } from "./format";
 import { freshValues } from "./fresh";
 import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
@@ -26,7 +27,7 @@ const LIVE_WINDOW_MS = 60_000;
 export function App() {
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = dicts[lang];
-  const [page, setPage] = useState<"diag" | "recordings">("diag");
+  const [page, setPage] = useState<"diag" | "learn" | "recordings">("diag");
   const [conn, setConn] = useState<ConnectInfo | null>(null);
   const [mode, setModeState] = useState<Mode>(loadMode);
   /// The port and options of the last connection, to connect again in the other mode.
@@ -358,7 +359,7 @@ export function App() {
           </div>
         </div>
         <nav className="pages">
-          {(["diag", "recordings"] as const).map((p) => (
+          {(["diag", "learn", "recordings"] as const).map((p) => (
             <button key={p} className={page === p ? "active" : ""} onClick={() => setPage(p)}>
               {t.nav[p]}
             </button>
@@ -413,7 +414,11 @@ export function App() {
       )}
 
       <main className="main">
-        {page === "recordings" ? (
+        {/* Always mounted: a procedure goes on while the user connects or looks at live data. */}
+        <div className="workspace" style={{ display: page === "learn" ? undefined : "none" }}>
+          <Learn t={t} connected={!!conn && mode === "obd"} live={live} />
+        </div>
+        {page === "learn" ? null : page === "recordings" ? (
           <Recordings t={t} lang={lang} />
         ) : !conn ? (
           <Connect t={t} busy={busy} progress={progress} mode={mode} onMode={setMode} onConnect={(s, o) => connect(s, o)} />

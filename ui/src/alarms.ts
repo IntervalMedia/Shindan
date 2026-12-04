@@ -94,7 +94,7 @@ export function parseLimit(text: string): number | null | undefined {
 
 let audio: AudioContext | null = null;
 
-function beep() {
+export function beep() {
   try {
     audio ??= new AudioContext();
     const ctx = audio;

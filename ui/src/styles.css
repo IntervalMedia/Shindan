@@ -1757,3 +1757,74 @@ button.primary.danger {
   letter-spacing: 0.02em;
   white-space: pre;
 }
+/* Guided learning procedures */
+.learn-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.learn-pick button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  padding: 14px 16px;
+  height: auto;
+  white-space: normal;
+}
+.learn-step {
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 18px 20px;
+  margin: 12px 0;
+}
+.learn-step.timed,
+.learn-step.hold {
+  border-color: var(--accent);
+}
+.learn-text {
+  font-size: 1.25rem;
+  line-height: 1.45;
+  margin: 0;
+}
+.learn-count {
+  font-family: var(--font-num);
+  font-size: 4.5rem;
+  line-height: 1.1;
+  margin-top: 10px;
+  color: var(--accent);
+}
+.learn-checks {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.learn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.learn-row .mark {
+  width: 1.2em;
+  font-weight: 700;
+  color: var(--muted);
+}
+.learn-row .mark.good {
+  color: var(--ok);
+}
+.learn-row .mark.bad {
+  color: var(--accent);
+}
+.learn p.ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+.learn p.warn {
+  color: var(--accent);
+}
+.learn {
+  max-width: 920px;
+}
