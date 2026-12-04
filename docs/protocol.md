@@ -329,3 +329,30 @@ The checksums of every frame in both captures add up. Which CIDs these are on th
 Pure reads: nothing is defined. The answered CIDs are read twice more. Like C-8 it runs only with
 the engine off (0 rpm over OBD), stops by itself when the ECU goes quiet, can be stopped and started
 from any CID, and always writes its report. Three to four minutes; the session ends with `82`.
+
+### 11.7 CIDs to check (not confirmed on the FX35)
+
+What public sources say about CIDs, collected before the first C-9 run, so a report can be read
+against it. **None of this is used by the program.** A row becomes a fact only after the value
+matches OBD or a Data Monitor specification of [EC] on the FX35.
+
+| Data Monitor item [EC] | CID | Bytes | Formula in the source | Evidence | Check on the FX35 against |
+|---|---|---|---|---|---|
+| ENG SPEED | `1201` | 2 | ×12.5 rpm | CID seen in a capture (value 0); formula from a 350Z definition | OBD `0C`; 0 with the engine off |
+| COOLAN TEMP/S | `1101` | 1 | −50 °C | capture, QG18DD | OBD `05` |
+| VHCL SPEED SE | `1102` | 1 | ×2 km/h | CID seen in a capture (value 0) | OBD `0D` |
+| BATTERY VOLT | `1103` | 1 | ×0.08 V | capture, scaling from another car | voltmeter |
+| INJ PULSE-B1 / B2 | `1206` / `1207` | 2 | ×0.01 ms | forum | [EC] EC-138: 2.0–3.0 ms at idle |
+| B/FUEL SCHDL | `1208` | 2 | /2048 ms | 350Z definition | [EC] EC-137: 2.5–3.5 ms at idle |
+| MAS A/F SE-B1 | `1204` | 2 | /200 V | 350Z definition | [EC] EC-137: about 1.1–1.5 V at idle |
+| IGN TIMING | `110A` (or `1107`…`1109`) | 1 | 110 − A ° | 350Z definition | OBD `0E`; [EC] EC-138: 13–18° BTDC at idle |
+| A/F ALPHA-B1 / B2 | `1123` / `1124` | 1 | sources disagree | 350Z definition, Nissan list | [EC] EC-137: 54–155 % at 2000 rpm; OBD `06`…`09` |
+| INT/V TIM (B1) / (B2) | `1135` / `1137` (`1136` on one car) | 1 | A/2 − 64 ° | 350Z definition | [EC] EC-138: −5…5 °CA at idle |
+| PURG VOL C/V | `1110` | 1 | A/2 % | 350Z definition | [EC] EC-138: 0 % at idle |
+| FUEL T/TMP SE | `1111` | 1 | −50 °C | 350Z definition | — |
+| THRTL SEN 1 / 2, ACCEL SEN 1 / 2 | `120F` / `1210`, `120D` / `120E` | 2 | /200 V | Nissan service `22` list (CAN) | OBD `11` |
+
+Also from public captures (other Nissan ECUs; checksums checked): `3E` is answered with `7E`
+on a Nissan Note ECM; a definition holds across repeated `21 81 04 01`; tools poll every
+40–50 ms. In ISO 14230-3 the `04 01` tail of `21`/`22` is the transmission mode (`04` fast) and
+the maximum number of responses (`01`).
