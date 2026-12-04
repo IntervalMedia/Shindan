@@ -95,6 +95,12 @@ pub struct Timing {
     pub w4: Duration,
     /// Quiet line awaited after a failed exchange before trying again (K-11).
     pub settle: Duration,
+    /// After a wake-up that got an answer but failed (wrong key bytes, a broken handshake): the
+    /// ECU may have opened a session, which ends after P3max (5 s). Waited before the next
+    /// attempt, so it does not land in a half-open session (K-14).
+    pub after_failed_wake: Duration,
+    /// Most "response pending" (`7F sid 78`) answers accepted for one request (K-15).
+    pub max_pending: usize,
 }
 
 impl Default for Timing {
@@ -114,6 +120,8 @@ impl Default for Timing {
             w1_max: Duration::from_millis(400),
             w4: Duration::from_millis(30),
             settle: Duration::from_millis(300),
+            after_failed_wake: Duration::from_millis(5000),
+            max_pending: 10,
         }
     }
 }
@@ -213,7 +221,13 @@ impl<L: Link> Bus<L> {
                 }
                 // The port itself failed: no point trying further.
                 Err(e @ Error::Io(_)) => return Err(e),
-                Err(e) => heard.push(format!("{name}: {e}")),
+                Err(e) => {
+                    // Something answered: let a session it may have opened run out (K-14).
+                    if !matches!(e, Error::Silent(_)) {
+                        self.link.sleep(self.timing.after_failed_wake);
+                    }
+                    heard.push(format!("{name}: {e}"));
+                }
             }
         }
         Err(Error::NoAnswer(heard))
@@ -375,15 +389,31 @@ impl<L: Link> Bus<L> {
         };
         let mut echo = Some(session.echo);
         self.send(&msg, &mut echo)?;
+        let sid = payload.first().copied().unwrap_or(0);
         let mut out = Vec::new();
+        // ECUs that answered this request: positively, or refused it (K-15). Anything else on the
+        // line is kept but does not complete the exchange.
+        let mut done = std::collections::BTreeSet::new();
+        let mut pending = 0;
         let mut wait = t.p2_max;
         while let Some(m) = self.read_message(session.protocol, wait, size)? {
-            if let [NEGATIVE, _, RESPONSE_PENDING] = m.data.as_slice() {
-                wait = t.p2_extended;
-                continue;
+            if let [NEGATIVE, s, RESPONSE_PENDING] = m.data.as_slice() {
+                if *s == sid && pending < t.max_pending {
+                    pending += 1;
+                    wait = t.p2_extended;
+                    continue;
+                }
+            }
+            let answers_this = match m.data.as_slice() {
+                [NEGATIVE, s, ..] => *s == sid,
+                [first, ..] => *first == sid.wrapping_add(0x40),
+                [] => false,
+            };
+            if answers_this {
+                done.insert(m.source);
             }
             out.push(m);
-            if expect.is_some_and(|n| out.len() >= n) {
+            if expect.is_some_and(|n| done.len() >= n) {
                 break;
             }
             wait = t.p2_max;

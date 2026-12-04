@@ -76,6 +76,9 @@ pub struct Client<L: Link> {
     /// How many ECUs answered `01 00`: a single-message request is complete once they all have
     /// answered (K-12).
     ecus: Option<usize>,
+    /// Each ECU's answer to `01 00` at connection: after a lost link, the ECU that answers must
+    /// list the same PIDs to be taken for the same one (K-13).
+    first_bitmap: BTreeMap<Ecu, Vec<u8>>,
 }
 
 impl<L: Link> Client<L> {
@@ -83,7 +86,14 @@ impl<L: Link> Client<L> {
     pub fn connect(link: L, order: &[Protocol], wake: Wake, timing: Timing) -> Result<(Self, Session)> {
         let mut bus = Bus::with_timing(link, timing);
         let session = bus.connect(order, wake)?;
-        Ok((Client { bus, ecus: None }, session))
+        Ok((
+            Client {
+                bus,
+                ecus: None,
+                first_bitmap: BTreeMap::new(),
+            },
+            session,
+        ))
     }
 
     pub fn session(&self) -> Option<&Session> {
@@ -110,7 +120,10 @@ impl<L: Link> Client<L> {
             return Err(Error::KeyBytes(session.key_bytes[0], session.key_bytes[1]));
         }
         let answers = self.send(Request::CurrentData { pid: 0x00 })?;
-        if !answers.iter().any(|a| a.ecu == ecu) {
+        let same = answers
+            .iter()
+            .any(|a| a.ecu == ecu && self.first_bitmap.get(&ecu).is_none_or(|b| *b == a.data));
+        if !same {
             self.bus.close();
             return Err(Error::Silent("a different ECU answered"));
         }
@@ -214,6 +227,7 @@ impl<L: Link> Client<L> {
             let answers = self.send(request)?;
             if service == mode::CURRENT_DATA && base == 0 && !answers.is_empty() {
                 self.ecus = Some(answers.len());
+                self.first_bitmap = answers.iter().map(|a| (a.ecu, a.data.clone())).collect();
             }
             let mut more = false;
             for a in answers {

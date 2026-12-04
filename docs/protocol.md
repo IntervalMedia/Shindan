@@ -97,7 +97,9 @@ header format, including Nissan's one-byte header without addresses ([DAP4CS]).
 | K-10 | When no wake-up works, the error lists what each attempt heard: nothing at all (cable or wiring), only the cable's echo (the ECU did not wake up), or which bytes came back (wrong protocol or timing). | Silence and a wrong answer need different fixes. |
 | K-11 | After a failed exchange, wait for 300 ms of quiet line before the one repeat (O-2). | The ECU may have paused inside an answer and still be finishing it. |
 | K-12 | Current data and freeze-frame requests take one message per ECU: once every ECU that answered `01 00` has answered, the exchange is complete and the 100 ms wait for more answers is skipped. Codes and vehicle information still wait. | On the FX35 that wait was 100 ms of the 300 ms per request [FX35]. A late answer from an unexpected ECU is harmless: K-5 throws it away before the next request. |
-| K-13 | Three failed or unanswered requests in a row (live data), or two unanswered keep-alives, mean the link is lost. The app then wakes the ECU again with the protocol and wake-up that worked, every 0.5 s for up to 60 s, and accepts the link only if the key bytes are the same and the same ECU answers `01 00`. Live data and its recording carry on in the same file, with `link-lost` / `link-restored` events. If the serial port itself is gone, or 60 s pass, it gives up and the recording is closed. | A cable that slipped out, or the ignition switched off and on, makes the ECU close the session after P3max (K-9); it answers again only after a new wake-up. Another ECU on the line must not continue somebody else's recording. |
+| K-13 | Three failed or unanswered requests in a row (live data), or two unanswered keep-alives, mean the link is lost. The app then wakes the ECU again with the protocol and wake-up that worked, every 0.5 s for up to 60 s, and accepts the link only if the key bytes are the same and the same ECU answers `01 00`. Live data and its recording carry on in the same file, with `link-lost` / `link-restored` events. If the serial port itself is gone, or 60 s pass, it gives up and the recording is closed. | A cable that slipped out, or the ignition switched off and on, makes the ECU close the session after P3max (K-9); it answers again only after a new wake-up. Another ECU on the line must not continue somebody else's recording. Since 0.12.0 the ECU must also list the same PIDs in `01 00` as at connection. |
+| K-14 | A wake-up that got an answer but failed (unknown key bytes, a broken handshake) is followed by 5 s of quiet line before the next attempt. | The ECU may have opened a session; it ends after P3max (5 s). A silent attempt needs no such wait. |
+| K-15 | An exchange counts as answered by an ECU only when that ECU sends a positive answer to this service or refuses this service (`7F sid code`). At most 10 "response pending" (`7F sid 78`) per request, and only for this service. | A stray or unrelated message must not end the wait for the real answer, and an ECU that keeps saying "pending" must not hold the program forever. |
 
 ## 5. What may be sent (allow-list)
 
@@ -195,6 +197,13 @@ speed 0, coolant above 70 °C).
 | `0E` timing advance, ° | IGN TIMING (° BTDC) | 13–18 | 25–45 at 2,000 rpm | [EC p. EC-139] |
 | `05` coolant, °C | COOLAN TEMP/S | — | more than 70 after warming up | [EC p. EC-138] |
 | `0C` engine speed, rpm | Idle speed (basic inspection) | 650 ± 50 in P or N | — | [EC p. EC-98] |
+
+The Readiness tab follows the manual's driving pattern for monitor readiness [EC p. EC-77…EC-79]:
+cold start (coolant −10…35 °C) and idle to above 70 °C; 90 km/h, pedal released over 10 s, 90 km/h
+again; steady 86–96 km/h (about 9 min on the chart of EC-78); at least 10 stop-and-go cycles to
+50–55 km/h; after 17 min of running, steady 86–96 km/h with the pedal still. It only marks what it
+saw in live data (speed, coolant, engine speed); whether a monitor is complete is the ECU's answer
+in PID 01.
 
 The Analysis tab and the report use these too: idle statistics against EC-98, warm engine as EC-138
 defines it. Fuel-trim hints there are rules of thumb (±10 % total trim), named as such and never

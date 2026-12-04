@@ -715,3 +715,15 @@ fn clearing_never_goes_through_the_generic_path() {
     assert!(client.send(obd::Request::ClearCodes).is_err());
     assert_eq!(client.link_mut().received.len(), before, "nothing went out");
 }
+
+#[test]
+fn reconnect_refuses_an_ecu_with_other_pids() {
+    // Same key bytes and address, but it lists other PIDs: not the ECU being recorded (K-13).
+    let mut client = fx35();
+    client.supported(0x01).expect("supported");
+    kline::Link::sleep(client.link_mut(), Duration::from_secs(8));
+    client.link_mut().cfg.supported.remove(&0x0C);
+    assert!(client
+        .reconnect(Protocol::Iso9141, Wake::Break, [0x08, 0x08], Some(0x10))
+        .is_err());
+}

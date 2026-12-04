@@ -1713,3 +1713,40 @@ button.primary.danger {
 .analysis .hints li {
   margin: 4px 0;
 }
+
+/* Drive cycle (SRT driving pattern) */
+.cycle {
+  margin-top: 24px;
+}
+.cycle-steps {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.cycle-steps li {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.cycle-steps li.done {
+  box-shadow: inset 4px 0 0 var(--main);
+}
+.cycle-steps li.broken {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+.cycle-steps .state {
+  font-size: 12px;
+  font-weight: 600;
+}
+.cycle-steps .state.broken {
+  color: var(--accent);
+}
+.cycle-steps .state.todo {
+  color: var(--muted);
+}

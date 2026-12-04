@@ -8,6 +8,8 @@ import { buildReport, reportName } from "./report";
 import { Consult } from "./Consult";
 import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
+import { DriveCycle } from "./driveCycle";
+import { DriveCycleView } from "./DriveCycleView";
 import { ecuName } from "./format";
 import { freshValues } from "./fresh";
 import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
@@ -67,6 +69,8 @@ export function App() {
   }, []);
 
   const latest = useRef<Record<string, number>>({});
+  /// The manual's driving pattern for monitor readiness, followed from live samples.
+  const cycle = useRef(new DriveCycle());
   const history = useRef(new Map<string, Series>());
   const now = useRef(0);
   const reads = useRef<number[]>([]);
@@ -76,6 +80,7 @@ export function App() {
       backend.onProgress(setProgress),
       backend.onSample((s) => {
         now.current = s.t;
+        cycle.current.feed(s.t, s.values);
         reads.current.push(performance.now());
         for (const [id, v] of s.values) {
           latest.current[id] = v;
@@ -149,6 +154,7 @@ export function App() {
       setLink(null);
       setCvnState("idle");
       setTests(null);
+      cycle.current.reset();
       setConn(info);
       setCodes(null);
       const defaults = ["rpm", "speed", "ect", "stft1", "ltft1", "stft2", "ltft2", "maf", "timing", "o2_b1s1", "o2_b2s1"];
@@ -508,7 +514,20 @@ export function App() {
                 <Analysis t={t} series={[...history.current.values()]} />
               </div>
             )}
-            {tab === "readiness" && <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />}
+            {tab === "readiness" && (
+              <>
+                <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />
+                <DriveCycleView
+                  t={t}
+                  state={cycle.current.s}
+                  canWatch={live && ["rpm", "speed", "ect"].every((id) => selected.includes(id))}
+                  onReset={() => {
+                    cycle.current.reset();
+                    setTick((n) => n + 1);
+                  }}
+                />
+              </>
+            )}
             {tab === "live" && (
               <Live
                 t={t}
