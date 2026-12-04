@@ -14,7 +14,7 @@ use crate::session::{recording_now, ui_error, AppState, CmdResult};
 
 pub const RECORDINGS_DIR: &str = "Recordings";
 pub const LOGS_DIR: &str = "Exchange logs";
-pub const BUNDLES_DIR: &str = "For the developer";
+pub const BUNDLES_DIR: &str = "Bug reports";
 /// Reports of the Consult II probe.
 pub const CONSULT_DIR: &str = "Consult II";
 /// Reports of the on-board test results (mode 06).
@@ -32,7 +32,13 @@ pub fn app_dir(app: &AppHandle, sub: &str) -> CmdResult<PathBuf> {
         .map_err(|e| ui_error("files", e.to_string()))?;
     let base = docs.join("Shindan");
     let dir = if sub.is_empty() { base } else { base.join(sub) };
-    fs::create_dir_all(&dir).map_err(|e| ui_error("files", format!("{}: {e}", dir.display())))?;
+    // Only the part under Documents goes into the message: the full path holds the user name.
+    let shown = if sub.is_empty() {
+        "Shindan".to_string()
+    } else {
+        format!("Shindan\\{sub}")
+    };
+    fs::create_dir_all(&dir).map_err(|e| ui_error("files", format!("{shown}: {e}")))?;
     Ok(dir)
 }
 
@@ -244,8 +250,10 @@ pub async fn save_file(
     Ok(name)
 }
 
-/// Packs everything the app keeps (recordings, exchange logs, the program log) plus `info.txt` into
-/// one zip in `For the developer\`, for the user to send. Nothing leaves the computer by itself.
+/// Packs what the app keeps (recordings, reports, exchange logs, the program log) plus `info.txt`
+/// into one zip in `Bug reports\`, for the user to attach to an issue. Nothing leaves the computer
+/// by itself. No paths go in (they may hold the Windows user name), nor deleted recordings or
+/// earlier bundles; the recordings and reports do hold the VIN, which the UI says.
 #[tauri::command]
 pub async fn export_bundle(app: AppHandle) -> CmdResult<String> {
     use std::io::Write as _;
@@ -264,12 +272,11 @@ pub async fn export_bundle(app: AppHandle) -> CmdResult<String> {
 
     zip.start_file("info.txt", opts).map_err(|e| err(&e))?;
     let info = format!(
-        "Shindan {}\r\nOS: {} {}\r\nPacked: {}\r\nFolder: {}\r\n",
+        "Shindan {}\r\nOS: {} {}\r\nPacked: {}\r\n",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
         chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-        base.display()
     );
     zip.write_all(info.as_bytes()).map_err(|e| err(&e))?;
 
@@ -286,13 +293,22 @@ pub async fn export_bundle(app: AppHandle) -> CmdResult<String> {
     Ok(name)
 }
 
-/// Every file under `dir`, with its path inside the zip; earlier bundles are left out.
+/// The bundle folder of versions before 0.15.1.
+const OLD_BUNDLES_DIR: &str = "For the developer";
+
+/// Every file under `dir`, with its path inside the zip; earlier bundles and deleted recordings are
+/// left out.
 fn collect(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
+    let skip = [
+        root.join(BUNDLES_DIR),
+        root.join(OLD_BUNDLES_DIR),
+        root.join(RECORDINGS_DIR).join(DELETED_DIR),
+    ];
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path != root.join(BUNDLES_DIR) {
+            if !skip.contains(&path) {
                 collect(root, &path, out);
             }
         } else if let Ok(rel) = path.strip_prefix(root) {

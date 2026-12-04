@@ -11,9 +11,8 @@ charts and records drives. Reference car: **Infiniti FX35 S50 2003 (VQ35DE)**.
 The program **reads** and never switches anything on in the car. The one thing it can change is
 clearing the codes, only when you tell it to and after a confirmation.
 
-> The program covers standard OBD-II now. Nissan Consult II is in progress: the connect screen has a
-> separate "Nissan Consult II" mode marked "for the developer": a probe of the engine ECU and the
-> first Consult live data (formulas still being checked); the ABS unit comes in later versions.
+> The main mode is standard OBD-II. A separate "Nissan Consult II" mode marked "experimental"
+> reads engine ECU data over the Nissan protocol; some formulas are still being checked.
 
 ![Codes](docs/images/codes-en.png)
 
@@ -79,7 +78,7 @@ should work the same way, since the protocols are standard; if you try one, plea
 | No ports | Replug the cable, press Refresh. If that does not help, install the FTDI VCP driver |
 | "Counterfeit chip disabled by the driver" | This cable will not work: use another cable or an older FTDI driver |
 | "The ECU does not answer" | Ignition on? Cable fully in? Latency Timer = 1 ms? Under Advanced, try another protocol or "Byte 00 at 360 baud" |
-| Another error or a crash | Turn on the exchange log under Advanced and try again. Then Recordings → Pack files for the developer, and attach the zip to an [issue](https://github.com/ivan-zhuravlev/Shindan/issues) |
+| Another error or a crash | Turn on the exchange log under Advanced and try again. Then Recordings → Pack files for a bug report, and attach the zip to an [issue](https://github.com/ivan-zhuravlev/Shindan/issues). Check the zip first: the recordings hold the VIN |
 
 ## Safety and data
 
