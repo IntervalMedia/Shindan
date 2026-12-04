@@ -673,7 +673,7 @@ fn run_consult_live<L: Link>(
                 Ok((f, p)) => {
                     path = Some(p);
                     let mut w = BufWriter::new(f);
-                    let _ = writeln!(w, "t_ms;cid;data");
+                    let _ = writeln!(w, "t_ms;cid;data;status");
                     csv = Some(w);
                     Some(name)
                 }
@@ -720,13 +720,28 @@ fn run_consult_live<L: Link>(
                         misses = 0;
                         if let Some(w) = csv.as_mut() {
                             let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
-                            let _ = writeln!(w, "{t};{cid:04X};{hex}");
+                            let _ = writeln!(w, "{t};{cid:04X};{hex};ok");
                             written += 1;
                         }
                         let _ = ctx.app.emit("consult-sample", ConsultSample { t, cid, data });
                     }
-                    Ok(consult::Reply::Negative(_)) => misses = 0,
-                    Ok(_) => {
+                    Ok(consult::Reply::Negative(code)) => {
+                        misses = 0;
+                        // Gaps stay in the recording: a refusal or silence is not a value.
+                        if let Some(w) = csv.as_mut() {
+                            let _ = writeln!(w, "{t};{cid:04X};;refused {code:02X}");
+                            written += 1;
+                        }
+                    }
+                    Ok(other) => {
+                        if let Some(w) = csv.as_mut() {
+                            let why = match other {
+                                consult::Reply::Failed(_) => "failed",
+                                _ => "no answer",
+                            };
+                            let _ = writeln!(w, "{t};{cid:04X};;{why}");
+                            written += 1;
+                        }
                         misses += 1;
                         if misses >= CONSULT_MISSES {
                             error = Some(ui_error(

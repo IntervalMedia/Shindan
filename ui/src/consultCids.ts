@@ -18,18 +18,19 @@ export interface CidInfo {
   decode?: (d: number[]) => number;
   digits?: number;
   ref?: string;
-  /// Shown as bits, not as a number.
-  bits?: boolean;
+  /// Shown as hex bytes, not as a number (14xx: meaning unknown).
+  hex?: boolean;
   /// 13xx: two bytes, A = states and B = which bits the ECM supports (b0 = LSB); names of the bits
   /// by number. Unnamed supported bits are shown by number.
   switches?: Record<number, string>;
 }
 
-const u16 = (d: number[]) => (d.length >= 2 ? d[0] * 256 + d[1] : d[0] ?? 0);
-const a = (d: number[]) => d[0] ?? 0;
+// A short answer gives NaN, never a plausible number from part of the bytes.
+const u16 = (d: number[]) => (d.length >= 2 ? d[0] * 256 + d[1] : NaN);
+const a = (d: number[]) => (d.length >= 1 ? d[0] : NaN);
 const s8 = (d: number[]) => (a(d) > 127 ? a(d) - 256 : a(d));
 const raw = (cid: number, name: string, ref?: string): CidInfo => ({ cid, name, unit: "", status: "raw", ref });
-const bits = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", bits: true, ref: "freeze frame?" });
+const stored = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", hex: true, ref: "freeze frame?" });
 const sw = (cid: number, name: string, switches: Record<number, string>, ref?: string): CidInfo => ({
   cid,
   name,
@@ -57,7 +58,7 @@ const SWITCHES: CidInfo[] = [
   sw(0x130e, "ASCD, A/T overdrive", { 0: "VHCL SPD CUT", 1: "LO SPEED CUT", 2: "CRUISE LAMP", 3: "AT OD MONITOR", 4: "AT OD CANCEL", 5: "SET LAMP" }, "EC-131"),
   sw(0x130f, "Communication status?", { 0: "Initial?", 1: "Transmit?", 2: "TCM?", 3: "VDC/TCS/ABS?", 4: "Meter?", 5: "ICC?", 6: "BCM?", 7: "IPDM E/R?" }),
   sw(0x1310, "1310", {}),
-  sw(0x1313, "Cooling fan", { 0: "COOLING FAN HI?", 2: "COOLING FAN LO?" }, "EC-130"),
+  sw(0x1313, "Cooling fan", { 0: "COOLING FAN HI?", 1: "COOLING FAN MID?", 2: "COOLING FAN LO?" }, "EC-130, EC-140"),
 ];
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
@@ -84,7 +85,6 @@ export const LIVE_CIDS: CidInfo[] = [
   { cid: 0x120d, name: "ACCEL SEN 1", unit: "V", status: "checked", decode: (d) => u16(d) / 200, digits: 2, ref: "EC-138: 0.5–1.0 V released, 4.0–4.8 V pressed (engine off)" },
   { cid: 0x120e, name: "ACCEL SEN 2", unit: "V", status: "candidate", decode: (d) => u16(d) / 200, digits: 2, ref: "EC-138: 0.3–1.2 V released, 3.9–4.8 V pressed (engine off)" },
   { cid: 0x1135, name: "INT/V TIM (B1)", unit: "°CA", status: "checked", decode: (d) => a(d) / 2 - 64, digits: 1, ref: "EC-139: −5…5 °CA at idle" },
-  { cid: 0x1137, name: "INT/V TIM (B2)?", unit: "°CA", status: "candidate", decode: (d) => a(d) / 2 - 64, digits: 1 },
   { cid: 0x1138, name: "INT/V SOL (B1)", unit: "%", status: "candidate", decode: (d) => (a(d) * 25) / 64, digits: 1, ref: "EC-139: 0–2 % at idle" },
   { cid: 0x1139, name: "INT/V SOL (B2)", unit: "%", status: "candidate", decode: (d) => (a(d) * 25) / 64, digits: 1, ref: "EC-139: 0–2 % at idle" },
   { cid: 0x1110, name: "PURG VOL C/V", unit: "%", status: "candidate", decode: (d) => a(d) / 2, digits: 1, ref: "EC-139: 0 % at idle" },
@@ -122,12 +122,8 @@ export const LIVE_CIDS: CidInfo[] = [
   raw(0x1221, "Idle MAF voltage, lower limit?"),
   raw(0x1222, "Idle MAF voltage, upper limit?"),
   raw(0x122a, "ASCD vehicle speed?"),
-  raw(0x1107, "1107 (timing variant?)"),
-  raw(0x1108, "1108 (timing variant?)"),
-  raw(0x1109, "1109 (timing variant?)"),
-  raw(0x1136, "1136"),
   ...SWITCHES,
-  ...CIDS_14.map(bits),
+  ...CIDS_14.map(stored),
 ];
 
 /// Chosen at first: the main engine values.
@@ -139,3 +135,10 @@ export function hexCid(c: number): string {
   return c.toString(16).toUpperCase().padStart(4, "0");
 }
 export const hexBytes = (d: number[]) => d.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+
+/// Data length of a CID on the FX35 ECM (2026-12-04): 11xx and 14xx one byte, 12xx and 13xx two.
+/// An answer of another length is shown as invalid.
+export function expectedLength(cid: number): number {
+  const hi = cid >> 8;
+  return hi === 0x12 || hi === 0x13 ? 2 : 1;
+}

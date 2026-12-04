@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
-import { CIDS_13, CIDS_14, DEFAULT_LIVE, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
+import { CIDS_13, CIDS_14, DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
 import type { Dict } from "./i18n";
 
 interface Props {
@@ -22,11 +22,13 @@ function loadSelection(): number[] {
   return DEFAULT_LIVE;
 }
 
-/// The decoded value, or for an unknown CID the raw number (1 or 2 bytes), so a trend still shows.
+/// The decoded value; for an unknown CID the raw number, so a trend still shows; for 14xx the bytes.
+/// An answer of the wrong length or a value that does not decode is "—".
 function value(info: CidInfo, data: number[]): string {
-  if (info.bits) return data.map((b) => b.toString(2).padStart(8, "0").replace(/(\d{4})/, "$1 ")).join("  ");
-  if (!info.decode) return String(data.length >= 2 ? data[0] * 256 + data[1] : (data[0] ?? 0));
-  return info.decode(data).toFixed(info.digits ?? 0);
+  if (data.length !== expectedLength(info.cid)) return "—";
+  if (info.hex) return hexBytes(data);
+  const v = info.decode ? info.decode(data) : data.length >= 2 ? data[0] * 256 + data[1] : data[0];
+  return Number.isFinite(v) ? v.toFixed(info.decode ? (info.digits ?? 0) : 0) : "—";
 }
 
 export function ConsultLive({ t, onError, onRunning }: Props) {
@@ -36,14 +38,14 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
   const [stopping, setStopping] = useState(false);
   const [record, setRecord] = useState(true);
   const [file, setFile] = useState<string | null>(null);
-  const latest = useRef(new Map<number, { t: number; data: number[] }>());
+  const latest = useRef(new Map<number, { t: number; data: number[]; at: number }>());
   const times = useRef<number[]>([]);
   const [, setTick] = useState(0);
 
   useEffect(() => {
     const subs = [
       backend.onConsultSample((s) => {
-        latest.current.set(s.cid, { t: s.t, data: s.data });
+        latest.current.set(s.cid, { t: s.t, data: s.data, at: performance.now() });
         times.current.push(performance.now());
         if (times.current.length > 50) times.current.shift();
       }),
@@ -100,6 +102,10 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     return ((ts.length - 1) * 1000) / (ts[ts.length - 1] - ts[0]);
   })();
   const shown = LIVE_CIDS.filter((c) => selected.includes(c.cid));
+  // A value older than three rounds of the list (at least 5 s) is not shown: the ECU stopped
+  // answering that number, and an old value would read like a current one.
+  const staleMs = Math.max(5000, (3 * shown.length * 1000) / Math.max(rate ?? 7, 1));
+  const now = performance.now();
 
   return (
     <div className="panel consult-live">
@@ -126,6 +132,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
       <div className="tiles">
         {shown.map((c) => {
           const s = latest.current.get(c.cid);
+          const old = !!s && running && now - s.at > staleMs;
           return (
             <div key={c.cid} className={`tile cid-${c.status}${c.switches ? " switch-tile" : ""}`}>
               <div className="tile-head">
@@ -135,10 +142,10 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
                 <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
               </div>
               {c.switches ? (
-                <Switches names={c.switches} data={s?.data} bit={C.bit} />
+                <Switches names={c.switches} data={old ? undefined : s?.data} bit={C.bit} />
               ) : (
                 <span className="tile-value">
-                  <b className={`num${c.bits ? " bits" : ""}`}>{s ? value(c, s.data) : "—"}</b>
+                  <b className={`num${c.hex ? " bits" : ""}`}>{s && !old ? value(c, s.data) : "—"}</b>
                   {c.unit && <small>{c.unit}</small>}
                 </span>
               )}
@@ -183,7 +190,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
 /// 13xx: A = states, B = the bits the ECM supports. Only supported bits are shown; before the first
 /// answer, the named ones.
 function Switches({ names, data, bit }: { names: Record<number, string>; data?: number[]; bit: (n: number) => string }) {
-  const [a, b] = data && data.length >= 2 ? data : [undefined, undefined];
+  const [a, b] = data && data.length === 2 ? data : [undefined, undefined];
   const shown = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => (b === undefined ? n in names : (b >> n) & 1));
   return (
     <ul className="switches">

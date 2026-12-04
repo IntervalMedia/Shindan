@@ -64,10 +64,10 @@ export interface Analysis {
 }
 
 /// The value of `s` at time `t`: the last sample at or before `t`, if it is fresh enough.
-function at(s: Series | undefined, t: number, cursor: { i: number }): number | undefined {
+function at(s: Series | undefined, t: number, cursor: { i: number }, maxAge = MAX_AGE_MS): number | undefined {
   if (!s) return undefined;
   while (cursor.i + 1 < s.t.length && s.t[cursor.i + 1] <= t) cursor.i++;
-  if (s.t[cursor.i] === undefined || s.t[cursor.i] > t || t - s.t[cursor.i] > MAX_AGE_MS) return undefined;
+  if (s.t[cursor.i] === undefined || s.t[cursor.i] > t || t - s.t[cursor.i] > maxAge) return undefined;
   return s.v[cursor.i];
 }
 
@@ -85,7 +85,7 @@ function quantile(sorted: number[], q: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-type Row = { t: number; rpm: number; speed?: number; ect?: number; sys?: number; stft1?: number; ltft1?: number; stft2?: number; ltft2?: number };
+type Row = { t: number; rpm: number; speed?: number; ect?: number; sys?: number; sys2?: number; stft1?: number; ltft1?: number; stft2?: number; ltft2?: number };
 
 function window(rows: Row[]): Window {
   const pick = (k: keyof Row) => median(rows.map((r) => r[k]).filter((v): v is number => v !== undefined));
@@ -102,25 +102,30 @@ function window(rows: Row[]): Window {
   return { n: rows.length, seconds, rpm: pick("rpm"), stft1, ltft1, stft2, ltft2, total1: sum(stft1, ltft1), total2: sum(stft2, ltft2) };
 }
 
-/// Closed loop on bank 1 (PID 03, byte A = 2) when the status was read; unknown counts as yes.
-const closedLoop = (sys: number | undefined) => sys === undefined || sys === 2;
+/// The fuel system status (PID 03) is read rarely and changes rarely: its last value holds this long.
+const STATUS_AGE_MS = 60_000;
+
+/// Closed loop (PID 03 = 2) on bank 1, and on bank 2 when the ECU reports it. An unknown status is
+/// not closed loop: those samples stay out of the trim windows.
+const closedLoop = (r: Row) => r.sys === 2 && (r.sys2 === undefined || r.sys2 === 2 || r.sys2 === 0);
 
 export function analyse(series: Series[]): Analysis {
   const by = new Map(series.map((s) => [s.id, s]));
-  const need = ["rpm", "speed", "ect", "stft1", "ltft1"];
+  const need = ["rpm", "speed", "ect", "fuel_sys1", "stft1", "ltft1"];
   const missing = need.filter((id) => !by.get(id)?.t.length);
   const rpmS = by.get("rpm");
   const rows: Row[] = [];
   if (rpmS) {
     const cur: Record<string, { i: number }> = {};
-    const get = (id: string, t: number) => at(by.get(id), t, (cur[id] ??= { i: 0 }));
+    const get = (id: string, t: number, maxAge?: number) => at(by.get(id), t, (cur[id] ??= { i: 0 }), maxAge);
     rpmS.t.forEach((t, i) => {
       rows.push({
         t,
         rpm: rpmS.v[i],
         speed: get("speed", t),
         ect: get("ect", t),
-        sys: get("fuel_sys1", t),
+        sys: get("fuel_sys1", t, STATUS_AGE_MS),
+        sys2: get("fuel_sys2", t, STATUS_AGE_MS),
         stft1: get("stft1", t),
         ltft1: get("ltft1", t),
         stft2: get("stft2", t),
@@ -128,7 +133,7 @@ export function analyse(series: Series[]): Analysis {
       });
     });
   }
-  const warm = (r: Row) => r.ect !== undefined && r.ect > WARM_C && closedLoop(r.sys);
+  const warm = (r: Row) => r.ect !== undefined && r.ect > WARM_C && closedLoop(r);
   const standing = (r: Row) => r.speed === 0;
   const idleRows = rows.filter((r) => warm(r) && standing(r) && r.rpm > 400 && r.rpm < 1000);
   const revRows = rows.filter((r) => warm(r) && standing(r) && r.rpm >= 2200 && r.rpm <= 2800);
@@ -161,10 +166,10 @@ export function analyse(series: Series[]): Analysis {
 
   const hints: Hint[] = [];
   const both = (w: Window) => [w.total1, w.total2].filter((v): v is number => v !== null);
-  const idleT = both(idle);
-  const revT = both(rev);
-  const allT = [...idleT, ...revT, ...both(driving)];
-  if (idle.n >= 10 && rev.n >= 10 && revT.length > 0 && idleT.some((v) => v >= TRIM_FLAG) && Math.max(...revT) <= Math.max(...idleT) - 5) {
+  const allT = [...both(idle), ...both(rev), ...both(driving)];
+  // Each bank against itself: idle well above zero and clearly lower at 2500 rpm.
+  const leakOn = (i: number | null, r: number | null) => i !== null && r !== null && i >= TRIM_FLAG && r <= i - 5;
+  if (idle.n >= 10 && rev.n >= 10 && (leakOn(idle.total1, rev.total1) || leakOn(idle.total2, rev.total2))) {
     hints.push("leakIdle");
   } else if (allT.length >= 2 && allT.every((v) => v >= TRIM_FLAG)) {
     hints.push("leanAll");

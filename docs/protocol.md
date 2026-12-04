@@ -392,7 +392,8 @@ next CID; the last bit = the next bitmap exists). They list 54 CIDs on the FX35:
 1221–1223 122A 122B` — about as many as the Data Monitor items of the manual. The 5 others in the
 list (`1107`–`1109`, `1136`, `1137`) answered too and stay as candidates. Three
 requests in a row without an answer end it with a message. The bytes go to `Consult II\<time>
-live.csv` (`t_ms;cid;data`). Each value is shown with its bytes and its status: checked against OBD
+live.csv` (`t_ms;cid;data;status`; since 0.16.2 refusals and silences are rows too, with an empty
+`data`, so gaps stay in the recording). Each value is shown with its bytes and its status: checked against OBD
 on this car, a candidate formula from another Nissan, or bytes of unknown meaning (§11.7).
 
 ### 11.9 C-11: only what the bitmaps list
@@ -419,8 +420,10 @@ never been asked `22 15 00 04 01` (the C-7 refusals were the short form). C-11 a
 chain is followed only within `15xx`. A valid bitmap would be a new lead, a zero bitmap or a refusal
 closes the question for this ECM. Nothing is added to C-10 for `15xx` before that.
 
-C-10 now also reads the 42 CIDs of `1300` and `1400` (101 in all). With no formula known they are
-shown as bits, to watch what changes with the brake, the selector, the A/C and other switches.
+C-10 now also reads the 42 CIDs of `1300` and `1400`. Since 0.16.2 it reads only what the ECM lists:
+the five that answered without being listed (`1107`–`1109`, `1136`, `1137`) are out, 96 in all. An
+answer of the wrong length (11xx and 14xx: 1 byte; 12xx and 13xx: 2) is shown as invalid, a value
+older than three rounds of the list is not shown, and `14xx` is shown as bytes.
 
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
