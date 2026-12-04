@@ -159,7 +159,7 @@ export interface ProbeInfo {
   /// CIDs the ECU listed in its bitmaps.
   listed: number;
   cids: number;
-  kind: "short" | "bitmaps" | "tcm" | "abs" | "awd";
+  kind: "short" | "short-full" | "bitmaps" | "tcm" | "abs" | "awd" | "tcm-full" | "abs-full" | "awd-full";
   end: "complete" | "stopped" | "ecu-silent" | "port";
   /// The last parameter number asked (hex).
   lastCid: string | null;

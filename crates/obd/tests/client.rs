@@ -438,13 +438,18 @@ fn consult_probe_sends_only_its_list_and_obd_comes_back() {
         client.supported(0x01).expect("supported");
         let before = client.link_mut().received.len();
         let mut steps = 0;
-        let probe = consult::probe(client.bus_mut(), Wake::Break, &mut |done, total| {
-            steps = done;
-            assert!(done <= total);
-        })
+        let probe = consult::probe_kind(
+            client.bus_mut(),
+            Wake::Break,
+            consult::Kind::ShortFull,
+            &mut |done, total| {
+                steps = done;
+                assert!(done <= total);
+            },
+        )
         .expect("probe");
         assert_eq!(probe.tester, Some(consult::TESTER), "{protocol:?}");
-        assert_eq!(probe.ecu_id().as_deref(), Some("SIM01"));
+        assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
         assert_eq!(
             probe.local_ids().iter().map(|(id, _)| *id).collect::<Vec<_>>(),
             vec![0x01, 0x02, 0x10]
@@ -557,7 +562,7 @@ fn bitmap_probe_reads_only_what_the_bitmaps_list() {
 }
 
 #[test]
-fn probe_goes_on_after_an_ecu_restart_and_skips_that_cid() {
+fn probe_stops_at_the_first_silence_and_sends_nothing_more() {
     let mut cfg = SimConfig::demo();
     let c = cfg.consult.as_mut().expect("consult");
     c.cids.insert(0x1105);
@@ -573,21 +578,35 @@ fn probe_goes_on_after_an_ecu_restart_and_skips_that_cid() {
         &|| false,
     )
     .expect("probe");
-    assert_eq!(probe.end, consult::End::Complete);
+    assert!(matches!(probe.end, consult::End::EcuSilent(_)));
     assert_eq!(probe.restarts, vec![0x1105]);
-    assert_eq!(probe.cids(), vec![0x1101, 0x130D], "before and after the restart");
-    let text = probe.to_text();
-    assert!(text.contains("the ECU restarted after CID 1105"), "{text}");
-    assert!(client.link_mut().received[before..]
-        .iter()
-        .all(|p| consult::is_allowed(p)));
-    // The CID after the restart was asked again once the ECU was awake.
-    let asked = probe
-        .entries
-        .iter()
-        .filter(|e| e.request == [0x22, 0x13, 0x0D, 0x04, 0x01])
-        .count();
-    assert_eq!(asked, 4, "once lost in the restart, then three reads");
+    let sent = &client.link_mut().received[before..];
+    let last = sent.last().expect("sent");
+    assert_eq!(
+        last[..],
+        [0x22, 0x11, 0x05, 0x04, 0x01],
+        "nothing after the silent request, not even 82"
+    );
+    assert!(
+        probe.to_text().contains("no valid answer to CID 1105"),
+        "{}",
+        probe.to_text()
+    );
+}
+
+#[test]
+fn the_short_probe_asks_only_the_id_and_six_local_ids() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let probe = consult::probe(client.bus_mut(), Wake::Break, &mut |_, _| {}).expect("probe");
+    assert_eq!(probe.end, consult::End::Complete);
+    let asked: Vec<Vec<u8>> = probe.entries.iter().map(|e| e.request.clone()).collect();
+    let mut want = vec![vec![0x1A, 0x81]];
+    want.extend((0x00..=0x05).map(|i| vec![0x21, i, 0x04, 0x01]));
+    want.push(vec![0x82]);
+    assert_eq!(asked, want);
+    let _ = before;
 }
 
 #[test]
@@ -600,7 +619,7 @@ fn tcm_probe_asks_address_18_and_only_its_list() {
     let probe = consult::probe_kind(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Unit(consult::TCM),
+        consult::Kind::Unit(consult::TCM, true),
         &mut |_, _| {},
     )
     .expect("probe");
@@ -625,7 +644,7 @@ fn abs_and_awd_probes_ask_their_own_address() {
         let probe = consult::probe_kind(
             client.bus_mut(),
             Wake::Break,
-            consult::Kind::Unit(unit),
+            consult::Kind::Unit(unit, false),
             &mut |_, _| {},
         )
         .expect("probe");
@@ -638,13 +657,83 @@ fn abs_and_awd_probes_ask_their_own_address() {
 }
 
 #[test]
+fn consult_live_refuses_an_unverified_ecu() {
+    let mut cfg = SimConfig::demo();
+    cfg.consult.as_mut().expect("consult").ecu_id = "OTHER".into();
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    assert!(consult::open_live(client.bus_mut(), Wake::Break).is_err());
+    let sent = &client.link_mut().received[before..];
+    assert!(!sent.iter().any(|p| p[0] == 0x22), "no data request: {sent:02X?}");
+}
+
+#[test]
+fn a_reply_must_answer_its_request() {
+    use consult::{check, Reply};
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x62, 0x11, 0x01, 0x80]),
+        Reply::Positive(_)
+    ));
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x62, 0x11, 0x02, 0x80]),
+        Reply::Failed(_)
+    ));
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x61, 0x11, 0x01, 0x80]),
+        Reply::Failed(_)
+    ));
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x62, 0x11]),
+        Reply::Failed(_)
+    ));
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x7F, 0x22, 0x12]),
+        Reply::Negative(0x12)
+    ));
+    assert!(matches!(
+        check(&[0x22, 0x11, 0x01, 0x04, 0x01], vec![0x7F, 0x21, 0x12]),
+        Reply::Failed(_)
+    ));
+    assert!(matches!(
+        check(&[0x1A, 0x81], vec![0x5A, 0x31]),
+        Reply::Positive(_)
+    ));
+    assert!(matches!(
+        check(&[0x21, 0x05, 0x04, 0x01], vec![0x61, 0x05, 1, 2]),
+        Reply::Positive(_)
+    ));
+    assert!(matches!(
+        check(&[0x21, 0x05, 0x04, 0x01], vec![0x61, 0x06, 1, 2]),
+        Reply::Failed(_)
+    ));
+}
+
+#[test]
+fn a_unit_probe_outside_research_reads_bitmaps_only() {
+    let mut cfg = SimConfig::demo();
+    cfg.consult.as_mut().expect("consult").address = Some(consult::TCM);
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(consult::TCM, false),
+        &mut |_, _| {},
+    )
+    .expect("probe");
+    assert_eq!(probe.listed, vec![0x1101, 0x130D]);
+    assert!(probe.cids().is_empty(), "nothing listed was read");
+}
+
+#[test]
 fn a_probe_refuses_an_address_that_is_not_a_unit() {
     let (mut client, _) =
         Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
     assert!(consult::probe_kind(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Unit(0x33),
+        consult::Kind::Unit(0x33, false),
         &mut |_, _| {}
     )
     .is_err());
@@ -657,7 +746,7 @@ fn tcm_probe_on_an_ecu_without_tcm_hears_nothing() {
     let probe = consult::probe_kind(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Unit(consult::TCM),
+        consult::Kind::Unit(consult::TCM, false),
         &mut |_, _| {},
     )
     .expect("probe");
@@ -677,11 +766,15 @@ fn tcm_probe_stops_at_the_first_silence() {
     let probe = consult::probe_kind(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Unit(consult::TCM),
+        consult::Kind::Unit(consult::TCM, true),
         &mut |_, _| {},
     )
     .expect("probe");
-    assert!(probe.restarts.is_empty(), "no restart is gone past");
+    assert_eq!(
+        probe.restarts,
+        vec![0x1105],
+        "the suspect is recorded, nothing is gone past"
+    );
     assert!(matches!(probe.end, consult::End::EcuSilent(_)));
 }
 
@@ -822,7 +915,7 @@ fn consult_live_reads_only_its_list() {
         consult::read_live(client.bus_mut(), 0x1300).is_err(),
         "not on the list"
     );
-    consult::close_live(client.bus_mut());
+    consult::close_live(client.bus_mut(), true);
     let sent = &client.link_mut().received[before..];
     assert!(sent.iter().all(|p| consult::is_allowed(p)));
     assert_eq!(sent.last().map(|p| p[..].to_vec()), Some(vec![0x82]));

@@ -94,7 +94,7 @@ impl SimConfig {
             p1: Duration::ZERO,
             consult: Some(ConsultSim {
                 key_bytes: [0xEA, 0x8F],
-                ecu_id: "SIM01".into(),
+                ecu_id: "1CG071".into(),
                 local_ids: [0x01, 0x02, 0x10].into_iter().collect(),
                 cids: [0x1101, 0x130D].into_iter().collect(),
                 restarts_at: None,
@@ -313,7 +313,13 @@ impl SimEcu {
 
     fn frame(&self, data: &[u8]) -> Vec<u8> {
         let mut m = if let Some(peer) = self.consult_peer {
-            vec![0x80 | data.len() as u8, peer, self.cfg.address]
+            let own = self
+                .cfg
+                .consult
+                .as_ref()
+                .and_then(|c| c.address)
+                .unwrap_or(self.cfg.address);
+            vec![0x80 | data.len() as u8, peer, own]
         } else if self.kwp() {
             vec![0x80 | data.len() as u8, TESTER, self.cfg.address]
         } else {

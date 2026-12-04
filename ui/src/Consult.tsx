@@ -20,6 +20,10 @@ export function Consult({ t, live, onError }: Props) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
   const [stopping, setStopping] = useState(false);
+  // Research mode: the full sweeps (docs/protocol.md §11.12). Off at every start of the program.
+  const [research, setResearch] = useState(false);
+  const full = (k: "short" | (typeof UNITS)[number]): Kind => (research ? (`${k}-full` as Kind) : k);
+  const base = (k: Kind) => k.replace("-full", "") as "short" | "bitmaps" | (typeof UNITS)[number];
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
@@ -55,16 +59,21 @@ export function Consult({ t, live, onError }: Props) {
         ))}
       </ul>
       <p className="fine">{t.consult.safe}</p>
+      <label className="check research-toggle">
+        <input type="checkbox" checked={research} disabled={!!running} onChange={(e) => setResearch(e.target.checked)} />
+        <b>{t.consult.research}</b>
+      </label>
+      {research && <p className="warn research-warn">{t.consult.researchWarn}</p>}
       <div className="panel-bar">
-        <button className="primary" onClick={() => run("short")} disabled={!!running || live}>
-          {running === "short" ? t.consult.running : t.consult.run}
+        <button className="primary" onClick={() => run(full("short"))} disabled={!!running || live} title={research ? t.consult.shortFullHint : t.consult.shortHint}>
+          {running && base(running) === "short" ? t.consult.running : research ? t.consult.runFull : t.consult.run}
         </button>
         <button className="secondary" onClick={() => run("bitmaps")} disabled={!!running || live} title={t.consult.bitmapsHint}>
           {running === "bitmaps" ? t.consult.running : t.consult.runBitmaps}
         </button>
         {UNITS.map((u) => (
-          <button key={u} className="secondary" onClick={() => run(u)} disabled={!!running || live} title={`${t.consult.units[u].hint} ${t.consult.unitRule}`}>
-            {running === u ? t.consult.running : t.consult.units[u].run}
+          <button key={u} className="secondary" onClick={() => run(full(u))} disabled={!!running || live} title={`${t.consult.units[u].hint} ${research ? t.consult.unitFull : t.consult.unitBitmaps} ${t.consult.unitRule}`}>
+            {running && base(running) === u ? t.consult.running : `${t.consult.units[u].run}${research ? " +" : ""}`}
           </button>
         ))}
         {live && <span className="muted">{t.consult.stopLive}</span>}
@@ -86,12 +95,12 @@ export function Consult({ t, live, onError }: Props) {
         <div className={`consult-result ${result.answered ? "ok" : ""}`} role="status">
           <b>
             {!result.answered
-              ? result.kind in t.consult.units
-                ? t.consult.silentUnit(t.consult.units[result.kind].name, t.consult.units[result.kind].addr)
+              ? base(result.kind) in t.consult.units
+                ? t.consult.silentUnit(t.consult.units[base(result.kind)].name, t.consult.units[base(result.kind)].addr)
                 : t.consult.silent
-              : result.kind in t.consult.units
-                ? t.consult.answeredUnit(t.consult.units[result.kind].name, result.ecuId, result.listed, result.cids)
-                : result.kind !== "short"
+              : base(result.kind) in t.consult.units
+                ? t.consult.answeredUnit(t.consult.units[base(result.kind)].name, result.ecuId, result.listed, result.cids)
+                : base(result.kind) !== "short"
                 ? t.consult.answeredCids(result.ecuId, result.listed, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>

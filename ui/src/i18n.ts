@@ -75,6 +75,7 @@ const ru = {
     "engine-running": "Номера параметров читаются только при заглушенном двигателе: зажигание включено, мотор не работает.",
     "cid-range": "Этого номера параметра нет в списке",
     "not-standing": "Только когда машина стоит, двигатель заглушен, зажигание включено.",
+    "consult-abort": "Блок не дал правильного ответа — возможно, перезагрузился. Чтение остановлено, больше ничего не отправлено, связь закрыта. Прежде чем подключаться снова, выключите зажигание на 10 с.",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
 
@@ -447,11 +448,10 @@ const ru = {
     title: "Consult II: разведка",
     intro: "Спрашивает блок двигателя, отвечает ли он по Consult II, какие наборы данных и номера параметров у него есть. Результат сохраняется в отчёт.",
     steps: [
-      "Наборы данных можно спрашивать на холостом ходу (1–2 минуты). Связь по OBD на это время прервётся и вернётся сама.",
-      "Номера параметров — только на включённом зажигании при заглушенном двигателе: незнакомый номер может перезагрузить блок, а на холостых двигатель от этого заглохнет.",
+      "Любая разведка — только при включённом зажигании и заглушенном двигателе: незнакомый запрос может перезагрузить блок, а на холостых двигатель от этого заглохнет.",
+      "Связь по OBD на время разведки прервётся и вернётся сама. Если блок замолчит, разведка остановится и связь закроется: выключите зажигание на 10 с и подключитесь заново.",
     ],
     safe: "Только запросы чтения: ничего не стирается и не записывается.",
-    run: "Запустить разведку",
     runBitmaps: "Номера параметров по маскам",
     units: {
       tcm: { run: "Блок коробки передач", name: "Блок коробки", addr: "18", hint: "Знакомство с блоком коробки (адрес 18): номер блока, маски номеров 1100, 1200, 1300 и номера, которые он в них перечислит." },
@@ -466,8 +466,17 @@ const ru = {
     stop: "Стоп",
     stopping: "останавливаю…",
     endStopped: (last: string | null) => `Разведка остановлена${last ? ` на номере ${last}` : ""}. Отчёт сохранён.`,
-    endSilent: (last: string | null) => `Блок перестал отвечать${last ? ` после номера ${last}` : ""} — возможно, перезагрузился. Разведка остановлена, отчёт сохранён.`,
-    restarts: (list: string) => `Блок перезагружался после номеров ${list}; они пропущены.`,
+    endSilent: (last: string | null) =>
+      `Блок не ответил${last ? ` на номер ${last}` : ""} — возможно, перезагрузился. Разведка остановлена, больше ничего не отправлено, связь закрыта. Отчёт сохранён. Прежде чем подключаться снова, выключите зажигание на 10 с.`,
+    restarts: (list: string) => `Подозрительный номер: ${list}.`,
+    research: "Исследовательский режим",
+    researchWarn: "Полный перебор наборов данных и чтение номеров, которые перечислил блок коробки, ABS или полного привода. Незнакомый запрос может перезагрузить блок (было слышно бензонасос). Только машина на месте, мотор заглушен, ручник, селектор в P. При первом же молчании блока всё останавливается и связь закрывается.",
+    run: "Наборы данных",
+    runFull: "Наборы данных: полный перебор",
+    shortHint: "Номер блока и шесть наборов данных 00–05, которые ответили на FX35. Только при заглушенном двигателе.",
+    shortFullHint: "Записи идентификации 1A 80–9F и все наборы данных 00–FF в обеих формах. Только при заглушенном двигателе.",
+    unitBitmaps: "Только маски номеров; сами номера не читаются.",
+    unitFull: "Маски и номера, которые блок в них перечислит, каждый трижды.",
     endPort: "Порт отвалился посреди разведки (кабель, питание адаптера). Всё, что успели услышать, — в отчёте.",
     answeredCids: (id: string | null, listed: number, n: number) =>
       `Блок ответил по Consult II${id ? `, номер ${id}` : ""}. В масках перечислено номеров: ${listed}, ответили: ${n}.`,
@@ -673,6 +682,7 @@ const en: Dict = {
     "engine-running": "Parameter numbers are read only with the engine stopped: ignition on, engine off.",
     "cid-range": "This parameter number is not on the list",
     "not-standing": "Only with the car standing, engine off, ignition on.",
+    "consult-abort": "The ECU gave no valid answer; it may have restarted. Reading stopped, nothing more was sent, the connection is closed. Switch the ignition off for 10 s before connecting again.",
     internal: "Internal error",
   },
 
@@ -1044,11 +1054,10 @@ const en: Dict = {
     title: "Consult II: probe",
     intro: "Asks the engine ECU whether it answers Consult II and which data sets and parameter numbers it has. The result goes into a report.",
     steps: [
-      "Data sets may be asked at idle (1–2 minutes). The OBD link drops meanwhile and comes back by itself.",
-      "Parameter numbers only with the ignition on and the engine off: an unknown number might restart the ECU, and at idle that stalls the engine.",
+      "Every probe only with the ignition on and the engine off: an unknown request might restart the ECU, and at idle that stalls the engine.",
+      "The OBD link drops during a probe and comes back by itself. If the ECU goes silent, the probe stops and the connection closes: switch the ignition off for 10 s and connect again.",
     ],
     safe: "Read requests only: nothing is cleared or written.",
-    run: "Run the probe",
     runBitmaps: "Parameter numbers by bitmaps",
     units: {
       tcm: { run: "Transmission ECU", name: "The transmission ECU", addr: "18", hint: "A first look at the transmission ECU (address 18): its number, the bitmaps 1100, 1200, 1300 and the numbers it lists in them." },
@@ -1063,8 +1072,17 @@ const en: Dict = {
     stop: "Stop",
     stopping: "stopping…",
     endStopped: (last) => `Probe stopped${last ? ` at number ${last}` : ""}. The report is saved.`,
-    endSilent: (last) => `The ECU stopped answering${last ? ` after number ${last}` : ""}; it may have restarted. The probe stopped, the report is saved.`,
-    restarts: (list) => `The ECU restarted after numbers ${list}; they were skipped.`,
+    endSilent: (last) =>
+      `The ECU did not answer${last ? ` number ${last}` : ""}; it may have restarted. The probe stopped, nothing more was sent, the connection is closed. The report is saved. Switch the ignition off for 10 s before connecting again.`,
+    restarts: (list) => `Suspect number: ${list}.`,
+    research: "Research mode",
+    researchWarn: "The full data set sweep and reading the numbers the transmission, ABS or AWD ECU lists. An unknown request may restart an ECU (the fuel pump was heard). Car standing only, engine off, parking brake, selector in P. At the first silence everything stops and the connection closes.",
+    run: "Data sets",
+    runFull: "Data sets: full sweep",
+    shortHint: "The ECU number and the six data sets 00–05 that answered on the FX35. Engine off only.",
+    shortFullHint: "Identification records 1A 80–9F and every data set 00–FF in both forms. Engine off only.",
+    unitBitmaps: "Bitmaps only; the numbers themselves are not read.",
+    unitFull: "Bitmaps and the numbers the ECU lists in them, each three times.",
     endPort: "The port went away in the middle of the probe (cable, adapter power). Everything heard so far is in the report.",
     answeredCids: (id, listed, n) =>
       `The ECU answered Consult II${id ? `, number ${id}` : ""}. Numbers listed in the bitmaps: ${listed}; answered: ${n}.`,

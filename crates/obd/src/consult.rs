@@ -75,10 +75,11 @@ pub const RESTARTS_ECU: [u16; 25] = [
     0x14A3, 0x14AB, 0x14B3, 0x14BB, 0x14C3, 0x14CB, 0x14D3, 0x14DB, 0x14E3, 0x14EB, 0x14F3, 0x14FB,
 ];
 
-/// Most ECU restarts one probe goes on after (each one: wait, wake the ECU again, skip that CID).
-pub const MAX_RESTARTS: usize = 5;
-/// After a restart: the ECU boots (the fuel pump primes) before it answers a wake-up again.
-pub const RESTART_WAIT: Duration = Duration::from_millis(3000);
+/// The local identifiers that answered on the FX35 ECM with the Nissan tail (C-6): `00`…`05`.
+pub const SHORT_LAST_LOCAL: u8 = 0x05;
+
+/// Engine ECU IDs (`1A 81`) whose C-10 list is verified: live data reads nothing from another ECU.
+pub const VERIFIED_ECM_IDS: [&str; 1] = ["1CG071"];
 
 impl ConsultRequest {
     /// The common identifier this request is about, if any.
@@ -283,17 +284,13 @@ impl Probe {
         for c in &self.restarts {
             let _ = writeln!(
                 s,
-                "the ECU restarted after CID {c:04X} (no answer, woken again); that CID was skipped"
+                "no valid answer to CID {c:04X}: the ECU may have restarted; nothing more was sent"
             );
         }
         let _ = match &self.end {
             End::Complete => writeln!(s, "end: complete"),
             End::Stopped => writeln!(s, "end: stopped from the program"),
-            End::EcuSilent(r) => writeln!(
-                s,
-                "end: the ECU stopped answering after {} (two requests in a row); it may have restarted",
-                hex(r)
-            ),
+            End::EcuSilent(r) => writeln!(s, "end: no valid answer to {}; it may have restarted", hex(r)),
             End::PortError(e) => writeln!(s, "end: port error: {e}"),
         };
         s
@@ -303,15 +300,19 @@ impl Probe {
 /// Which probe to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// C-1…C-6: identification and every local identifier, about a minute and a half.
+    /// C-1…C-6 as they stand since 0.20.0: the ECU ID and the local identifiers `00`…`05` (Nissan
+    /// tail) that answered on the FX35.
     Short,
+    /// Research mode (§11.12): the original C-1…C-6 sweep, identification records `1A 80`…`1A 9F` and
+    /// every local identifier `21 xx`, `21 xx 04 01`.
+    ShortFull,
     /// C-11: the CID bitmaps `1000`, `1100`, … `1500` and their chains, then each CID they list,
     /// as `22 hh ll 04 01`. Nothing the ECU does not list is asked. The listed CIDs that answer are
     /// read twice more, so values that move show it in one report.
     Bitmaps,
-    /// C-12, C-13: the same on another unit (one of [`UNITS`]), for `11xx`, `12xx` and `13xx` only.
-    /// It stops at the first silence: no restart is gone past.
-    Unit(u8),
+    /// C-12, C-13: another unit (one of [`UNITS`]): ECU ID and its bitmaps for `11xx`–`13xx`. With
+    /// `true` (research mode, §11.12) also the CIDs it lists, each three times.
+    Unit(u8, bool),
 }
 
 /// First bitmap of each chain (C-11). `10xx` is refused on the FX35; `15xx` was never probed.
@@ -378,9 +379,13 @@ pub fn probe_with<L: Link>(
     stop: &dyn Fn() -> bool,
 ) -> kline::Result<Probe> {
     let ecu = match kind {
-        Kind::Unit(a) if UNITS.contains(&a) => a,
-        Kind::Unit(a) => return Err(Error::Framing(format!("not a unit address: {a:02X}"))),
+        Kind::Unit(a, _) if UNITS.contains(&a) => a,
+        Kind::Unit(a, _) => return Err(Error::Framing(format!("not a unit address: {a:02X}"))),
         _ => ECM,
+    };
+    let read_listed = match kind {
+        Kind::Unit(_, full) => full,
+        _ => true,
     };
     let mut out = Probe {
         ecu,
@@ -391,7 +396,13 @@ pub fn probe_with<L: Link>(
         bus.close();
         bus.link_mut().sleep(SESSION_END);
     }
-    for tester in [TESTER, TESTER_OBD] {
+    // Another unit is woken from FC only: no unverified tester address on a new unit.
+    let testers: &[u8] = if ecu == ECM {
+        &[TESTER, TESTER_OBD]
+    } else {
+        &[TESTER]
+    };
+    for &tester in testers {
         match bus.connect_to(Address::physical(ecu, tester), wake) {
             Ok(s) => {
                 out.tester = Some(tester);
@@ -408,7 +419,10 @@ pub fn probe_with<L: Link>(
     }
     let mut list = vec![ConsultRequest::EcuId];
     match kind {
-        Kind::Short => {
+        // Since 0.20.0 no sweep: only the ECU ID and the six local identifiers that answered on the
+        // FX35 (`21 00`…`21 05` with the Nissan tail, docs/DIARY.md 2026-12-02).
+        Kind::Short => list.extend((0x00..=SHORT_LAST_LOCAL).map(ConsultRequest::LocalDataNissan)),
+        Kind::ShortFull => {
             list.extend(
                 (0x80..=0x9F)
                     .filter(|&x| x != 0x81)
@@ -418,9 +432,8 @@ pub fn probe_with<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
         Kind::Bitmaps => list.extend(BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
-        Kind::Unit(_) => list.extend(UNIT_BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
+        Kind::Unit(..) => list.extend(UNIT_BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
     }
-    let max_restarts = if ecu == ECM { MAX_RESTARTS } else { 0 };
     list.retain(|r| r.cid().is_none_or(|c| !RESTARTS_ECU.contains(&c)));
     let mut total = list.len() + 1;
     let mut done = 0;
@@ -435,25 +448,11 @@ pub fn probe_with<L: Link>(
                 break 'run;
             }
             let Some(positive) = guarded(bus, &mut out, r, &mut silent) else {
-                // Two requests without an answer: the first one restarted the ECU (the second
-                // only met it booting). Skip the first, wake the ECU again, ask the second again.
-                let crashed = i.checked_sub(1).and_then(|k| list[k].cid());
-                match (&out.end, crashed, out.tester) {
-                    (End::EcuSilent(_), Some(cid), Some(tester)) if out.restarts.len() < max_restarts => {
-                        out.restarts.push(cid);
-                        bus.close();
-                        bus.link_mut().sleep(RESTART_WAIT);
-                        match bus.connect_to(Address::physical(ecu, tester), wake) {
-                            Ok(_) => {
-                                out.end = End::Complete;
-                                silent = 0;
-                                continue;
-                            }
-                            Err(e @ Error::Io(_)) => out.end = End::PortError(e.to_string()),
-                            Err(_) => {}
-                        }
-                    }
-                    _ => {}
+                // The first silence or malformed answer ends the probe (since 0.20.0): the ECU may
+                // have restarted. No wake-up, no retry, nothing more is sent; the request is
+                // recorded as the suspect.
+                if let (End::EcuSilent(_), Some(cid)) = (&out.end, r.cid()) {
+                    out.restarts.push(cid);
                 }
                 break 'run;
             };
@@ -473,7 +472,9 @@ pub fn probe_with<L: Link>(
                         }
                         for x in listed {
                             out.listed.push(x);
-                            if !RESTARTS_ECU.contains(&x) {
+                            // Another unit outside research mode: bitmaps only; what it lists is not
+                            // read before review.
+                            if read_listed && !RESTARTS_ECU.contains(&x) {
                                 list.push(ConsultRequest::CommonDataNissan(x));
                                 total += 1;
                             }
@@ -528,7 +529,7 @@ fn guarded<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest, silent
     } else {
         *silent = 0;
     }
-    if *silent >= 2 {
+    if *silent >= 1 {
         out.end = End::EcuSilent(last.request.clone());
         return None;
     }
@@ -551,7 +552,7 @@ fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
     if !allowed {
         return Err(Error::Framing(format!("refused to send {payload:02X?}")));
     }
-    let reply = match exchange(bus, &payload) {
+    let reply = match exchange(bus, &payload, out.ecu) {
         Ok(reply) => reply,
         Err(e @ Error::Io(_)) => return Err(e),
         Err(e) => Reply::Failed(e.to_string()),
@@ -599,16 +600,40 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake) -> kline::Result<Option<
     for tester in [TESTER, TESTER_OBD] {
         match bus.connect_to(Address::physical(ECM, tester), wake) {
             Ok(s) => {
+                // The C-10 list holds only for the ECM it was verified on.
+                let id = match exchange(bus, &ConsultRequest::EcuId.payload(), ECM)? {
+                    Reply::Positive(d) => ecu_id_text(&d),
+                    _ => None,
+                };
+                if !id.as_deref().is_some_and(|i| VERIFIED_ECM_IDS.contains(&i)) {
+                    let _ = exchange(bus, &ConsultRequest::Stop.payload(), ECM);
+                    bus.close();
+                    return Err(Error::Framing(format!(
+                        "ECU ID {} is not one the live list is verified on",
+                        id.as_deref().unwrap_or("?")
+                    )));
+                }
                 return Ok(Some(Live {
                     tester,
                     key_bytes: s.key_bytes,
-                }))
+                }));
             }
             Err(e @ Error::Io(_)) => return Err(e),
             Err(_) => {}
         }
     }
     Ok(None)
+}
+
+/// The printable characters after `5A` in an answer to `1A 81`.
+fn ecu_id_text(d: &[u8]) -> Option<String> {
+    let s: String = d
+        .get(1..)?
+        .iter()
+        .filter(|b| b.is_ascii_graphic())
+        .map(|&b| b as char)
+        .collect();
+    (!s.is_empty()).then_some(s)
 }
 
 /// One value: `22 hh ll 04 01`, only for a CID of [`LIVE_CIDS`]. Returns the data after `62 hh ll`.
@@ -620,7 +645,7 @@ pub fn read_live<L: Link>(bus: &mut Bus<L>, cid: u16) -> kline::Result<Reply> {
     if !is_allowed(&payload) {
         return Err(Error::Framing(format!("refused to send {payload:02X?}")));
     }
-    Ok(match exchange(bus, &payload)? {
+    Ok(match exchange(bus, &payload, ECM)? {
         Reply::Positive(d) if d.len() >= 3 && d[1..3] == payload[1..3] => Reply::Positive(d[3..].to_vec()),
         Reply::Positive(d) => Reply::Failed(format!("answer for another CID: {d:02X?}")),
         other => other,
@@ -628,28 +653,58 @@ pub fn read_live<L: Link>(bus: &mut Bus<L>, cid: u16) -> kline::Result<Reply> {
 }
 
 /// Ends the session (`82`) and forgets it.
-pub fn close_live<L: Link>(bus: &mut Bus<L>) {
-    let _ = exchange(bus, &ConsultRequest::Stop.payload());
+/// Ends live data. `82` only on a healthy session; after an error nothing more is sent.
+pub fn close_live<L: Link>(bus: &mut Bus<L>, healthy: bool) {
+    if healthy {
+        let _ = exchange(bus, &ConsultRequest::Stop.payload(), ECM);
+    }
     bus.close();
 }
 
-/// One request to the ECM; a garbled exchange is repeated once (every request here only reads).
-fn exchange<L: Link>(bus: &mut Bus<L>, payload: &[u8]) -> kline::Result<Reply> {
+/// One request to `ecu`, no retry (since 0.20.0): a garbled or silent exchange is reported, not
+/// repeated. Only an answer from `ecu` that matches the request counts: the positive service
+/// (request + 40), and for `21`/`22` the echoed identifier; a refusal must name the request's
+/// service. Anything else is `Failed`.
+fn exchange<L: Link>(bus: &mut Bus<L>, payload: &[u8], ecu: u8) -> kline::Result<Reply> {
     let messages = match bus.request_sized(payload, &|_| None, Some(1)) {
         Ok(m) => m,
-        Err(Error::Checksum { .. } | Error::Framing(_) | Error::Timeout(_) | Error::Echo { .. }) => {
-            bus.settle()?;
-            bus.request_sized(payload, &|_| None, Some(1))?
-        }
-        Err(e) => return Err(e),
+        Err(e @ Error::Io(_)) => return Err(e),
+        Err(e) => return Ok(Reply::Failed(e.to_string())),
     };
-    Ok(match messages.into_iter().next() {
-        None => Reply::Silent,
-        Some(m) => match m.data.as_slice() {
-            [0x7F, _, code, ..] => Reply::Negative(*code),
-            _ => Reply::Positive(m.data),
-        },
-    })
+    let Some(m) = messages.into_iter().next() else {
+        return Ok(Reply::Silent);
+    };
+    if m.source.is_some_and(|s| s != ecu) {
+        return Ok(Reply::Failed(format!(
+            "answer from {:02X?}, not {ecu:02X}",
+            m.source
+        )));
+    }
+    Ok(check(payload, m.data))
+}
+
+/// Does `data` answer `payload`? See [`exchange`].
+pub fn check(payload: &[u8], data: Vec<u8>) -> Reply {
+    let sid = payload[0];
+    match data.as_slice() {
+        [0x7F, s, code] if *s == sid => Reply::Negative(*code),
+        [0x7F, ..] => Reply::Failed(format!("refusal that does not match: {data:02X?}")),
+        [first, rest @ ..] if *first == sid.wrapping_add(0x40) => {
+            let echoed = match payload {
+                [0x22, hi, lo, ..] => rest.len() > 2 && rest[..2] == [*hi, *lo],
+                [0x21, id, ..] => rest.first() == Some(id),
+                [0x1A, 0x81] => true,
+                [0x82] => rest.is_empty(),
+                _ => true,
+            };
+            if echoed {
+                Reply::Positive(data)
+            } else {
+                Reply::Failed(format!("answer for another request: {data:02X?}"))
+            }
+        }
+        _ => Reply::Failed(format!("not an answer to {payload:02X?}: {data:02X?}")),
+    }
 }
 
 #[cfg(test)]

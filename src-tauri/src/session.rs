@@ -648,16 +648,16 @@ struct ConsultLiveEnded {
     error: Option<UiError>,
 }
 
-/// Three requests in a row without an answer end Consult live data (the ECU went away or restarted).
-const CONSULT_MISSES: u32 = 3;
-
+/// Consult live data. The first silence or malformed answer ends it (since 0.20.0): nothing more is
+/// sent, not even `82`, and OBD is not woken again by itself. Returns true then: the worker ends
+/// the connection, and the user connects again once the car is checked.
 fn run_consult_live<L: Link>(
     client: &mut Client<L>,
     ctx: &Context,
     cids: Vec<u16>,
     record: bool,
     reply: Sender<CmdResult<Option<String>>>,
-) {
+) -> bool {
     let opened = consult::open_live(client.bus_mut(), ctx.wake);
     let mut csv = None;
     let mut path = None;
@@ -707,17 +707,19 @@ fn run_consult_live<L: Link>(
         let _ = reply.send(Err(e));
     } else {
         let start = Instant::now();
-        let mut misses = 0;
         let mut written = 0usize;
+        let mut active = cids.clone();
         'run: loop {
-            for &cid in &cids {
+            if active.is_empty() {
+                break 'run;
+            }
+            for cid in active.clone() {
                 if ctx.consult_stop.load(Ordering::SeqCst) {
                     break 'run;
                 }
                 let t = start.elapsed().as_millis() as u64;
                 match consult::read_live(client.bus_mut(), cid) {
                     Ok(consult::Reply::Positive(data)) => {
-                        misses = 0;
                         if let Some(w) = csv.as_mut() {
                             let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
                             let _ = writeln!(w, "{t};{cid:04X};{hex};ok");
@@ -726,12 +728,13 @@ fn run_consult_live<L: Link>(
                         let _ = ctx.app.emit("consult-sample", ConsultSample { t, cid, data });
                     }
                     Ok(consult::Reply::Negative(code)) => {
-                        misses = 0;
-                        // Gaps stay in the recording: a refusal or silence is not a value.
+                        // Gaps stay in the recording: a refusal is not a value. A refused CID is
+                        // not asked again in this run.
                         if let Some(w) = csv.as_mut() {
                             let _ = writeln!(w, "{t};{cid:04X};;refused {code:02X}");
                             written += 1;
                         }
+                        active.retain(|&c| c != cid);
                     }
                     Ok(other) => {
                         if let Some(w) = csv.as_mut() {
@@ -742,14 +745,11 @@ fn run_consult_live<L: Link>(
                             let _ = writeln!(w, "{t};{cid:04X};;{why}");
                             written += 1;
                         }
-                        misses += 1;
-                        if misses >= CONSULT_MISSES {
-                            error = Some(ui_error(
-                                "no-answer",
-                                format!("the ECM stopped answering (last CID {cid:04X})"),
-                            ));
-                            break 'run;
-                        }
+                        error = Some(ui_error(
+                            "consult-abort",
+                            format!("the ECM gave no valid answer to CID {cid:04X}"),
+                        ));
+                        break 'run;
                     }
                     Err(e) => {
                         error = Some(e.into());
@@ -758,7 +758,7 @@ fn run_consult_live<L: Link>(
                 }
             }
         }
-        consult::close_live(client.bus_mut());
+        consult::close_live(client.bus_mut(), error.is_none());
         if let Some(mut w) = csv.take() {
             let _ = w.flush();
             drop(w);
@@ -777,6 +777,14 @@ fn run_consult_live<L: Link>(
                 .map(|e| format!(": {}", e.message))
                 .unwrap_or_default()
         ));
+    }
+    // After an abort nothing is sent: the connection ends, the user connects again.
+    if error.is_some() {
+        applog::write("Consult II live data: aborted; the connection is closed and nothing more is sent");
+        let _ = ctx
+            .app
+            .emit("consult-live-ended", ConsultLiveEnded { file, error });
+        return true;
     }
     // OBD again, as after a probe.
     let mut back = false;
@@ -797,6 +805,7 @@ fn run_consult_live<L: Link>(
     let _ = ctx
         .app
         .emit("consult-live-ended", ConsultLiveEnded { file, error });
+    false
 }
 
 /// CVN once more (O-9): SAE J1979 lets an ECU take a while to compute it, and a tester ask again
@@ -946,7 +955,8 @@ fn engine_rpm<L: Link>(client: &mut Client<L>, ctx: &Context) -> Option<u32> {
             .iter()
             .find(|a| a.ecu == ctx.info.ecu)
             .and_then(|a| match a.data[..] {
-                [hi, lo, ..] => Some((u32::from(hi) << 8 | u32::from(lo)) / 4),
+                // Exactly two bytes; any raw value above zero counts as turning.
+                [hi, lo] => Some((u32::from(hi) << 8 | u32::from(lo)).div_ceil(4)),
                 _ => None,
             })
     })
@@ -1034,15 +1044,22 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6), "bitmaps" (C-11), "tcm" (C-12), "abs" or "awd" (C-13).
+/// `kind`: "short" (C-1…C-6), "bitmaps" (C-11), "tcm" (C-12), "abs" or "awd" (C-13); with "-full",
+/// the research variants (docs/protocol.md §11.12).
 #[tauri::command]
 pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
+    // An unknown name is refused, never taken for another probe.
     let kind = match kind.as_str() {
+        "short" => consult::Kind::Short,
+        "short-full" => consult::Kind::ShortFull,
         "bitmaps" => consult::Kind::Bitmaps,
-        "tcm" => consult::Kind::Unit(consult::TCM),
-        "abs" => consult::Kind::Unit(consult::ABS),
-        "awd" => consult::Kind::Unit(consult::AWD),
-        _ => consult::Kind::Short,
+        "tcm" => consult::Kind::Unit(consult::TCM, false),
+        "abs" => consult::Kind::Unit(consult::ABS, false),
+        "awd" => consult::Kind::Unit(consult::AWD, false),
+        "tcm-full" => consult::Kind::Unit(consult::TCM, true),
+        "abs-full" => consult::Kind::Unit(consult::ABS, true),
+        "awd-full" => consult::Kind::Unit(consult::AWD, true),
+        other => return Err(ui_error("internal", format!("unknown probe {other}"))),
     };
     state.probe_stop.store(false, Ordering::SeqCst);
     ask(state, move |reply| Cmd::Probe(kind, reply)).await?
@@ -1059,10 +1076,27 @@ const SNAPSHOT_PIDS: [u8; 14] = [
     0x0C, 0x0D, 0x05, 0x0F, 0x10, 0x11, 0x04, 0x0E, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15,
 ];
 
-fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
-    // The bitmap probe only with the engine stopped: an unknown identifier might restart the ECU,
-    // and a restart at idle stalls the engine (2026-12-02, docs/DIARY.md).
-    if matches!(kind, consult::Kind::Bitmaps | consult::Kind::Unit(_)) {
+/// A probe; the flag is true when it ended on a silence or a port error: then OBD is not woken
+/// again and the worker ends the connection.
+fn run_probe<L: Link>(
+    client: &mut Client<L>,
+    ctx: &Context,
+    kind: consult::Kind,
+) -> (CmdResult<ProbeInfo>, bool) {
+    match probe_inner(client, ctx, kind) {
+        Ok((info, aborted)) => (Ok(info), aborted),
+        Err(e) => (Err(e), false),
+    }
+}
+
+fn probe_inner<L: Link>(
+    client: &mut Client<L>,
+    ctx: &Context,
+    kind: consult::Kind,
+) -> CmdResult<(ProbeInfo, bool)> {
+    // Every probe only with the engine stopped (since 0.20.0 the short one too): an unknown
+    // identifier might restart the ECU, and a restart at idle stalls the engine (2026-12-02).
+    {
         match engine_rpm(client, ctx) {
             Some(0) => {}
             Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
@@ -1070,12 +1104,16 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         }
     }
     // The other units, ABS above all, only with the car standing (C-13).
-    if matches!(kind, consult::Kind::Unit(_)) {
+    if matches!(kind, consult::Kind::Unit(..)) {
+        // Exactly one byte from the engine ECU; anything else is not a speed.
         let speed = client.current(0x0D).ok().and_then(|answers| {
             answers
                 .iter()
                 .find(|a| a.ecu == ctx.info.ecu)
-                .and_then(|a| a.data.first().copied())
+                .and_then(|a| match a.data[..] {
+                    [v] => Some(v),
+                    _ => None,
+                })
         });
         match speed {
             Some(0) => {}
@@ -1085,10 +1123,11 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
     }
     let what = match kind {
         consult::Kind::Short => "probe",
+        consult::Kind::ShortFull => "full probe (research)",
         consult::Kind::Bitmaps => "bitmap probe",
-        consult::Kind::Unit(consult::TCM) => "TCM probe",
-        consult::Kind::Unit(consult::ABS) => "ABS probe",
-        consult::Kind::Unit(_) => "AWD probe",
+        consult::Kind::Unit(consult::TCM, _) => "TCM probe",
+        consult::Kind::Unit(consult::ABS, _) => "ABS probe",
+        consult::Kind::Unit(..) => "AWD probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what}\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -1129,17 +1168,24 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         },
         &|| stop.load(Ordering::SeqCst),
     );
-    // OBD comes back the way it was opened, whatever the probe did.
+    // A probe that ended on a silence or a port error may have restarted the ECU: nothing more is
+    // sent, OBD is not woken again by itself (since 0.20.0). Otherwise OBD comes back as it was.
+    let aborted = match &probe {
+        Ok(p) => matches!(p.end, consult::End::EcuSilent(_) | consult::End::PortError(_)),
+        Err(_) => true,
+    };
     let mut back = false;
-    for _ in 0..3 {
-        if client
-            .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
-            .is_ok()
-        {
-            back = true;
-            break;
+    if !aborted {
+        for _ in 0..3 {
+            if client
+                .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
+                .is_ok()
+            {
+                back = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
-        std::thread::sleep(Duration::from_millis(500));
     }
     let probe = match probe {
         Ok(p) => p,
@@ -1155,10 +1201,11 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         Local::now().format("%Y-%m-%d %H-%M-%S"),
         match kind {
             consult::Kind::Short => "",
+            consult::Kind::ShortFull => " full",
             consult::Kind::Bitmaps => " CIDs",
-            consult::Kind::Unit(consult::TCM) => " TCM",
-            consult::Kind::Unit(consult::ABS) => " ABS",
-            consult::Kind::Unit(_) => " AWD",
+            consult::Kind::Unit(consult::TCM, _) => " TCM",
+            consult::Kind::Unit(consult::ABS, _) => " ABS",
+            consult::Kind::Unit(..) => " AWD",
         }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
@@ -1186,29 +1233,42 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         probe.listed.len(),
         probe.cids().len(),
         probe.restarts,
-        if back { "back" } else { "not back" }
+        if aborted {
+            "not woken again (aborted)"
+        } else if back {
+            "back"
+        } else {
+            "not back"
+        }
     ));
-    if !back {
+    if !aborted && !back {
         return Err(ui_error("no-answer", "OBD did not come back after the probe"));
     }
-    Ok(ProbeInfo {
-        file: name,
-        answered: probe.tester.is_some(),
-        ecu_id: probe.ecu_id(),
-        local_ids: probe.local_ids().len(),
-        listed: probe.listed.len(),
-        cids: probe.cids().len(),
-        kind: match kind {
-            consult::Kind::Short => "short",
-            consult::Kind::Bitmaps => "bitmaps",
-            consult::Kind::Unit(consult::TCM) => "tcm",
-            consult::Kind::Unit(consult::ABS) => "abs",
-            consult::Kind::Unit(_) => "awd",
+    Ok((
+        ProbeInfo {
+            file: name,
+            answered: probe.tester.is_some(),
+            ecu_id: probe.ecu_id(),
+            local_ids: probe.local_ids().len(),
+            listed: probe.listed.len(),
+            cids: probe.cids().len(),
+            kind: match kind {
+                consult::Kind::Short => "short",
+                consult::Kind::ShortFull => "short-full",
+                consult::Kind::Bitmaps => "bitmaps",
+                consult::Kind::Unit(consult::TCM, false) => "tcm",
+                consult::Kind::Unit(consult::ABS, false) => "abs",
+                consult::Kind::Unit(_, false) => "awd",
+                consult::Kind::Unit(consult::TCM, true) => "tcm-full",
+                consult::Kind::Unit(consult::ABS, true) => "abs-full",
+                consult::Kind::Unit(_, true) => "awd-full",
+            },
+            end,
+            last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
+            restarts: probe.restarts.iter().map(|x| format!("{x:04X}")).collect(),
         },
-        end,
-        last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
-        restarts: probe.restarts.iter().map(|x| format!("{x:04X}")).collect(),
-    })
+        aborted,
+    ))
 }
 
 #[tauri::command]
@@ -1422,6 +1482,15 @@ fn open_recorder(ctx: &Context, pids: &[u8]) -> CmdResult<Recorder> {
 }
 
 /// The worker: answers commands, polls live data, keeps the session alive.
+/// After a Consult abort (a silence or a bad answer, maybe an ECU restart): the worker ends, the port
+/// closes, nothing more is sent. The interface goes back to the connect screen.
+fn end_after_abort(ctx: &Context) {
+    applog::write(
+        "Consult II aborted: connection closed, nothing more sent; connect again after checking the car",
+    );
+    let _ = ctx.app.emit("connection-lost", ());
+}
+
 fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
     let mut live: Option<Live> = None;
     let mut quiet_since = Instant::now();
@@ -1534,20 +1603,28 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 let _ = reply.send(r);
             }
             Some(Cmd::Probe(kind, reply)) => {
-                let r = if live.is_some() {
-                    Err(ui_error("busy", "live data is running"))
+                let (r, aborted) = if live.is_some() {
+                    (Err(ui_error("busy", "live data is running")), false)
                 } else {
                     run_probe(&mut client, &ctx, kind)
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;
                 let _ = reply.send(r);
+                if aborted {
+                    end_after_abort(&ctx);
+                    break;
+                }
             }
             Some(Cmd::ConsultLive(cids, record, reply)) => {
                 if live.is_some() {
                     let _ = reply.send(Err(ui_error("busy", "live data is running")));
                 } else {
-                    run_consult_live(&mut client, &ctx, cids, record, reply);
+                    let aborted = run_consult_live(&mut client, &ctx, cids, record, reply);
+                    if aborted {
+                        end_after_abort(&ctx);
+                        break;
+                    }
                 }
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;

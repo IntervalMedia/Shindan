@@ -1864,3 +1864,10 @@ button.primary.danger {
   height: auto;
   min-height: 104px;
 }
+.research-toggle {
+  margin-top: 6px;
+}
+.research-warn {
+  color: var(--accent);
+  max-width: 920px;
+}

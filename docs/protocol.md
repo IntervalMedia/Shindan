@@ -464,6 +464,28 @@ Leads to check against a run, not formulas to use: AWD `1110` ETS SOLENOID, 1 by
 logger); TF-42 gives about 2.0 A in its stated condition. Wheel speeds, steering angle, yaw,
 accelerations and brake pressure are named in the manual (BRC-44…46, TF-42, 45) without CIDs.
 
+### 11.12 Since 0.20.0: stop at the first anomaly; research mode
+
+After the request-safety review of 2026-12-04 (`docs/DIARY.md`): a read can restart an ECU, so
+
+- **Every Consult II exchange is checked**: an answer counts only from the ECU asked, with the positive
+  service (request + 40) and, for `21`/`22`, the echoed identifier; a refusal must name the request's
+  service. A garbled exchange is not repeated.
+- **The first silence or invalid answer ends everything**: no wake-up, no retry, no `82`, no OBD
+  wake-up after it; the connection closes and the user connects again after 10 s with the ignition
+  off. The request is recorded as the suspect. The old "skip and go on" after an ECM restart (up to
+  5 per run) is gone.
+- **Live data (C-10)** reads only after `1A 81` names an ECU the list is verified on (`1CG071`); a
+  refused CID is dropped from the run; the first silence ends it as above.
+- **Every probe** needs zero engine speed (two OBD bytes, any raw value above 0 counts as turning); the
+  other units also zero speed (exactly one byte).
+- **Normal mode** sends only: `1A 81` and `21 00`…`21 05 04 01` (the short probe; those six answered
+  on the FX35), the C-11 bitmaps and what the ECM lists, the C-12/C-13 bitmaps of the other units
+  (not what they list), C-10 live data. Other units are woken from `FC` only.
+- **Research mode** (a switch on the probe tab, off at each start, with a warning) adds the original
+  short sweep (`1A 80`…`1A 9F`, `21 00`…`21 FF`, `21 00`…`21 FF 04 01`) and reading what the other
+  units list (each three times). The same stop at the first anomaly holds there.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read
