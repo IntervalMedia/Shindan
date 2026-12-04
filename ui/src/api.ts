@@ -156,10 +156,12 @@ export interface ProbeInfo {
   answered: boolean;
   ecuId: string | null;
   localIds: number;
+  /// CIDs the ECU listed in its bitmaps.
+  listed: number;
   cids: number;
-  kind: "short" | "cids" | "define" | "cids4";
+  kind: "short" | "bitmaps";
   end: "complete" | "stopped" | "ecu-silent" | "port";
-  /// The last parameter number asked (hex), to go on from the next one.
+  /// The last parameter number asked (hex).
   lastCid: string | null;
   /// CIDs after which the ECU restarted; skipped.
   restarts: string[];
@@ -209,7 +211,7 @@ export interface Backend {
   /// Writes a report (`report`, .html, into Reports) or a CSV export (`csv`, into Exports); opens it if asked.
   saveFile(kind: "report" | "csv", name: string, content: string, open: boolean): Promise<string>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
-  consultProbe(kind: "short" | "cids" | "define" | "cids4", from?: string): Promise<ProbeInfo>;
+  consultProbe(kind: "short" | "bitmaps"): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
   consultStop(): Promise<void>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
@@ -261,7 +263,7 @@ const tauriBackend: Backend = {
   onConsultSample: (f) => sub("consult-sample", f),
   onConsultLiveEnded: (f) => sub("consult-live-ended", f),
   saveFile: (kind, name, content, open) => invoke("save_file", { kind, name, content, open }),
-  consultProbe: (kind, from) => invoke("consult_probe", { kind, from: from ?? null }),
+  consultProbe: (kind) => invoke("consult_probe", { kind }),
   consultStop: () => invoke("consult_stop"),
   onProbeProgress: (f) => sub("probe-progress", f),
   startLive: (pids, record) => invoke("start_live", { options: { pids, record } }),

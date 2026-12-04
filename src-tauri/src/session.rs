@@ -92,7 +92,7 @@ enum Cmd {
     StopLive(Sender<Option<String>>),
     Mark(String, Sender<CmdResult<u64>>),
     ClearCodes(Sender<CmdResult<ClearInfo>>),
-    Probe(consult::Kind, u16, Sender<CmdResult<ProbeInfo>>),
+    Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
     Tests(Sender<CmdResult<TestsInfo>>),
     Cvn(Sender<CmdResult<Vec<String>>>),
     ConsultLive(Vec<u16>, bool, Sender<CmdResult<Option<String>>>),
@@ -998,13 +998,15 @@ pub struct ProbeInfo {
     ecu_id: Option<String>,
     /// Local identifiers that answered.
     local_ids: usize,
-    /// Common identifiers that answered (C-7, C-8).
+    /// CIDs the bitmaps listed (C-11).
+    listed: usize,
+    /// Listed CIDs that answered.
     cids: usize,
-    /// The probe: `short`, `cids`, `define` or `cids4`.
+    /// The probe: `short` or `bitmaps`.
     kind: &'static str,
     /// `complete`, `stopped`, `ecu-silent` or `port`.
     end: &'static str,
-    /// The last common identifier asked, hex, to go on from the next one.
+    /// The last common identifier asked, hex.
     last_cid: Option<String>,
     /// CIDs after which the ECU restarted; skipped, the probe went on.
     restarts: Vec<String>,
@@ -1017,30 +1019,15 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6), "cids" (C-7), "define" (C-8) or "cids4" (C-9); `from`: the first common
-/// identifier, hex (C-7, C-8).
+/// `kind`: "short" (C-1…C-6) or "bitmaps" (C-11).
 #[tauri::command]
-pub async fn consult_probe(
-    state: State<'_, AppState>,
-    kind: String,
-    from: Option<String>,
-) -> CmdResult<ProbeInfo> {
+pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
     let kind = match kind.as_str() {
-        "cids" => consult::Kind::Cids,
-        "define" => consult::Kind::Define,
-        "cids4" => consult::Kind::CidsNissan,
+        "bitmaps" => consult::Kind::Bitmaps,
         _ => consult::Kind::Short,
     };
-    let start = *consult::CIDS.start();
-    let from = match from.as_deref().map(str::trim) {
-        None | Some("") => start,
-        Some(s) => match u16::from_str_radix(s, 16) {
-            Ok(x) if consult::CIDS.contains(&x) => x,
-            _ => return Err(ui_error("cid-range", format!("not a number 1000-15FF: {s}"))),
-        },
-    };
     state.probe_stop.store(false, Ordering::SeqCst);
-    ask(state, move |reply| Cmd::Probe(kind, from, reply)).await?
+    ask(state, move |reply| Cmd::Probe(kind, reply)).await?
 }
 
 /// The stop button of the probe: it ends after the request in flight and keeps the report.
@@ -1054,15 +1041,10 @@ const SNAPSHOT_PIDS: [u8; 14] = [
     0x0C, 0x0D, 0x05, 0x0F, 0x10, 0x11, 0x04, 0x0E, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15,
 ];
 
-fn run_probe<L: Link>(
-    client: &mut Client<L>,
-    ctx: &Context,
-    kind: consult::Kind,
-    from: u16,
-) -> CmdResult<ProbeInfo> {
-    // C-8 and C-9 only with the engine stopped: an unknown identifier might restart the ECU, and a restart
-    // at idle stalls the engine (2026-12-02, docs/DIARY.md).
-    if matches!(kind, consult::Kind::Define | consult::Kind::CidsNissan) {
+fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
+    // The bitmap probe only with the engine stopped: an unknown identifier might restart the ECU,
+    // and a restart at idle stalls the engine (2026-12-02, docs/DIARY.md).
+    if kind == consult::Kind::Bitmaps {
         match engine_rpm(client, ctx) {
             Some(0) => {}
             Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
@@ -1071,9 +1053,7 @@ fn run_probe<L: Link>(
     }
     let what = match kind {
         consult::Kind::Short => "probe",
-        consult::Kind::Cids => "CID probe",
-        consult::Kind::Define => "AC probe",
-        consult::Kind::CidsNissan => "CID 04 01 probe",
+        consult::Kind::Bitmaps => "bitmap probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what}\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -1102,19 +1082,13 @@ fn run_probe<L: Link>(
             text.push_str(&format!("  01 {pid:02X}: {hex}  ({values})\r\n"));
         }
     }
-    let range = if kind == consult::Kind::Short {
-        String::new()
-    } else {
-        format!(" from {from:04X}")
-    };
-    applog::write(&format!("Consult II {what}{range}: start"));
+    applog::write(&format!("Consult II {what}: start"));
     let app = ctx.app.clone();
     let stop = ctx.probe_stop.clone();
     let probe = consult::probe_with(
         client.bus_mut(),
         ctx.wake,
         kind,
-        from,
         &mut |done, total| {
             let _ = app.emit("probe-progress", ProbeProgress { done, total });
         },
@@ -1146,9 +1120,7 @@ fn run_probe<L: Link>(
         Local::now().format("%Y-%m-%d %H-%M-%S"),
         match kind {
             consult::Kind::Short => "",
-            consult::Kind::Cids => " CID",
-            consult::Kind::Define => " AC",
-            consult::Kind::CidsNissan => " CID 0401",
+            consult::Kind::Bitmaps => " CIDs",
         }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
@@ -1166,13 +1138,14 @@ fn run_probe<L: Link>(
         consult::End::PortError(e) => ("port", format!(" (port error: {e})")),
     };
     applog::write(&format!(
-        "Consult II {what}: {}{why}, {} local ids, {} CIDs, ECU restarts after {:04X?}, report {name}; OBD {}",
+        "Consult II {what}: {}{why}, {} local ids, {} listed, {} CIDs, ECU restarts after {:04X?}, report {name}; OBD {}",
         if probe.tester.is_some() {
             "answered"
         } else {
             "no answer"
         },
         probe.local_ids().len(),
+        probe.listed.len(),
         probe.cids().len(),
         probe.restarts,
         if back { "back" } else { "not back" }
@@ -1185,12 +1158,11 @@ fn run_probe<L: Link>(
         answered: probe.tester.is_some(),
         ecu_id: probe.ecu_id(),
         local_ids: probe.local_ids().len(),
+        listed: probe.listed.len(),
         cids: probe.cids().len(),
         kind: match kind {
             consult::Kind::Short => "short",
-            consult::Kind::Cids => "cids",
-            consult::Kind::Define => "define",
-            consult::Kind::CidsNissan => "cids4",
+            consult::Kind::Bitmaps => "bitmaps",
         },
         end,
         last_cid: probe.last_cid().map(|x| format!("{x:04X}")),
@@ -1313,7 +1285,7 @@ fn restore<L: Link>(
                 Cmd::ClearCodes(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
-                Cmd::Probe(_, _, reply) => {
+                Cmd::Probe(_, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
                 Cmd::Tests(reply) => {
@@ -1520,11 +1492,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
             }
-            Some(Cmd::Probe(kind, from, reply)) => {
+            Some(Cmd::Probe(kind, reply)) => {
                 let r = if live.is_some() {
                     Err(ui_error("busy", "live data is running"))
                 } else {
-                    run_probe(&mut client, &ctx, kind, from)
+                    run_probe(&mut client, &ctx, kind)
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;

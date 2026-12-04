@@ -5,10 +5,10 @@
 //! and records every answer. Nothing here gives a byte a meaning.
 //!
 //! The requests are values of [`ConsultRequest`]; [`is_allowed`] is the allow-list approved for
-//! the probe (C-1…C-9). The one request that leaves something behind is `AC` (C-8): a definition
-//! of identifier `81` in RAM, gone with the session. Everything that changes the ECU — session
-//! change, reset, clearing codes, security access, reads by memory address, writes, actuator
-//! control, routines, programming — has no variant here.
+//! the probe and live data (C-1…C-6, C-9…C-11). Everything that changes the ECU — session change,
+//! reset, clearing codes, security access, definitions, reads by memory address, writes, actuator
+//! control, routines, programming — has no variant here. The blind number probes of C-7 and C-8
+//! (`22 hh ll`, `AC 81 02 hh ll`) were taken out in 0.15.0 (C-11).
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -36,15 +36,9 @@ pub enum ConsultRequest {
     LocalData(u8),
     /// `21 xx 04 01`: the same in the form nisprog uses on Nissan ECMs (C-6) [NISPROG].
     LocalDataNissan(u8),
-    /// `22 hh ll`: one common identifier, `1000`…`15FF` (C-7) [RRFORUM].
-    CommonData(u16),
-    /// `22 hh ll 04 01`: the same with the tail Nissan tools send (C-9) [PCCAR].
+    /// `22 hh ll 04 01`: one common identifier, `1000`…`15FF`, with the tail Nissan tools send
+    /// (C-9) [PCCAR].
     CommonDataNissan(u16),
-    /// `AC 81 02 hh ll`: put one common identifier into identifier `81` (C-8) [RRFORUM][PCCAR].
-    /// The ECU keeps this in RAM; nothing is written to its memory.
-    Define(u16),
-    /// `21 81 04 01`: read identifier `81` after [`ConsultRequest::Define`] (C-8).
-    ReadDefined,
     /// `82`: end the session.
     Stop,
 }
@@ -56,10 +50,7 @@ impl ConsultRequest {
             ConsultRequest::Identification(x) => vec![0x1A, x],
             ConsultRequest::LocalData(x) => vec![0x21, x],
             ConsultRequest::LocalDataNissan(x) => vec![0x21, x, 0x04, 0x01],
-            ConsultRequest::CommonData(x) => vec![0x22, (x >> 8) as u8, x as u8],
             ConsultRequest::CommonDataNissan(x) => vec![0x22, (x >> 8) as u8, x as u8, 0x04, 0x01],
-            ConsultRequest::Define(x) => vec![0xAC, 0x81, 0x02, (x >> 8) as u8, x as u8],
-            ConsultRequest::ReadDefined => vec![0x21, 0x81, 0x04, 0x01],
             ConsultRequest::Stop => vec![0x82],
         }
     }
@@ -84,9 +75,7 @@ impl ConsultRequest {
     /// The common identifier this request is about, if any.
     pub fn cid(&self) -> Option<u16> {
         match *self {
-            ConsultRequest::CommonData(x)
-            | ConsultRequest::CommonDataNissan(x)
-            | ConsultRequest::Define(x) => Some(x),
+            ConsultRequest::CommonDataNissan(x) => Some(x),
             _ => None,
         }
     }
@@ -96,7 +85,7 @@ impl ConsultRequest {
 /// wake-up and is allowed too. CIDs known to restart the ECU are refused in every form.
 pub fn is_allowed(payload: &[u8]) -> bool {
     let cid = match *payload {
-        [0x22, hi, lo, ..] | [0xAC, 0x81, 0x02, hi, lo] => Some(u16::from(hi) << 8 | u16::from(lo)),
+        [0x22, hi, lo, ..] => Some(u16::from(hi) << 8 | u16::from(lo)),
         _ => None,
     };
     if cid.is_some_and(|c| RESTARTS_ECU.contains(&c)) {
@@ -108,9 +97,7 @@ pub fn is_allowed(payload: &[u8]) -> bool {
             | [0x1A, 0x80..=0x9F]
             | [0x21, _]
             | [0x21, _, 0x04, 0x01]
-            | [0x22, 0x10..=0x15, _]
             | [0x22, 0x10..=0x15, _, 0x04, 0x01]
-            | [0xAC, 0x81, 0x02, 0x10..=0x15, _]
             | [0x82]
     )
 }
@@ -147,6 +134,8 @@ pub struct Probe {
     /// CIDs after which the ECU went quiet and had to be woken again (it restarted); each one was
     /// skipped and the probe went on.
     pub restarts: Vec<u16>,
+    /// CIDs the ECU listed in its bitmaps (C-11), in order.
+    pub listed: Vec<u16>,
 }
 
 /// How a probe ended. Whatever the end, what was heard so far stays in the report.
@@ -163,12 +152,10 @@ pub enum End {
 }
 
 impl Probe {
-    /// The last common identifier requested (C-7, C-8), to go on from the next one.
+    /// The last common identifier requested.
     pub fn last_cid(&self) -> Option<u16> {
         self.entries.iter().rev().find_map(|e| match e.request[..] {
-            [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01] | [0xAC, 0x81, 0x02, hi, lo] => {
-                Some(u16::from(hi) << 8 | u16::from(lo))
-            }
+            [0x22, hi, lo, 0x04, 0x01] => Some(u16::from(hi) << 8 | u16::from(lo)),
             _ => None,
         })
     }
@@ -202,18 +189,18 @@ impl Probe {
             .collect()
     }
 
-    /// Common identifiers that gave a positive answer (each once).
+    /// Common identifiers that gave a positive answer (each once), bitmaps left out.
     pub fn cids(&self) -> Vec<u16> {
         let mut out: Vec<u16> = self
             .entries
             .iter()
             .filter_map(|e| match (&e.request[..], &e.reply) {
-                (
-                    [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01] | [0xAC, 0x81, 0x02, hi, lo],
-                    Reply::Positive(_),
-                ) => Some(u16::from(*hi) << 8 | u16::from(*lo)),
+                ([0x22, hi, lo, 0x04, 0x01], Reply::Positive(_)) => {
+                    Some(u16::from(*hi) << 8 | u16::from(*lo))
+                }
                 _ => None,
             })
+            .filter(|&c| !is_bitmap(c))
             .collect();
         out.dedup();
         out.sort_unstable();
@@ -277,6 +264,10 @@ impl Probe {
             }
             i = j;
         }
+        if !self.listed.is_empty() {
+            let list: Vec<String> = self.listed.iter().map(|c| format!("{c:04X}")).collect();
+            let _ = writeln!(s, "listed in the bitmaps ({}): {}", list.len(), list.join(" "));
+        }
         for c in &self.restarts {
             let _ = writeln!(
                 s,
@@ -302,17 +293,32 @@ impl Probe {
 pub enum Kind {
     /// C-1…C-6: identification and every local identifier, about a minute and a half.
     Short,
-    /// C-7: common identifiers `1000`…`15FF`, three to four minutes. The ones that answer are
+    /// C-11: the CID bitmaps `1000`, `1100`, … `1500` and their chains, then each CID they list,
+    /// as `22 hh ll 04 01`. Nothing the ECU does not list is asked. The listed CIDs that answer are
     /// read twice more, so values that move show it in one report.
-    Cids,
-    /// C-8: the same identifiers through `AC 81 02 hh ll` + `21 81 04 01`, six to eight minutes.
-    Define,
-    /// C-9: the same identifiers as `22 hh ll 04 01`, three to four minutes.
-    CidsNissan,
+    Bitmaps,
 }
 
-/// Common identifiers of C-7.
-pub const CIDS: std::ops::RangeInclusive<u16> = 0x1000..=0x15FF;
+/// First bitmap of each chain (C-11). `10xx` is refused on the FX35; `15xx` was never probed.
+pub const BITMAP_BASES: [u16; 6] = [0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500];
+
+/// A CID bitmap is one at `xx00`, `xx20`, … `xxE0`.
+pub fn is_bitmap(cid: u16) -> bool {
+    cid & 0x1F == 0
+}
+
+/// Reads a CID bitmap the way OBD PID `00`/`20` are read: four bytes, bit 7 of the first one is
+/// `cid + 1`, …, the last bit says whether the next bitmap (`cid + 0x20`) exists. `None` if the
+/// data is not four bytes.
+pub fn bitmap_cids(cid: u16, data: &[u8]) -> Option<(Vec<u16>, bool)> {
+    let bytes: [u8; 4] = data.try_into().ok()?;
+    let bits = u32::from_be_bytes(bytes);
+    let listed = (1..32u16)
+        .filter(|n| bits & (1 << (32 - n)) != 0)
+        .map(|n| cid + n)
+        .collect();
+    Some((listed, bits & 1 != 0))
+}
 
 /// Runs a probe (§11) on a bus whose OBD session, if any, is given up: wakes the ECM by its own
 /// address (tester `FC`, then `F1`), sends the requests of `kind` once each, and ends the session.
@@ -331,22 +337,19 @@ pub fn probe_kind<L: Link>(
     kind: Kind,
     progress: &mut dyn FnMut(usize, usize),
 ) -> kline::Result<Probe> {
-    probe_with(bus, wake, kind, *CIDS.start(), progress, &|| false)
+    probe_with(bus, wake, kind, progress, &|| false)
 }
 
-/// [`probe_kind`] starting the common identifiers at `from` (C-7, C-8), and asking `stop()` before
-/// each request. It also stops by itself when the ECU stops answering ([`End::EcuSilent`]), and
+/// [`probe_kind`] asking `stop()` before each request. It also stops by itself when the ECU stops answering ([`End::EcuSilent`]), and
 /// keeps what it heard when the port fails ([`End::PortError`]); only a port failure before the
 /// session is an error.
 pub fn probe_with<L: Link>(
     bus: &mut Bus<L>,
     wake: Wake,
     kind: Kind,
-    from: u16,
     progress: &mut dyn FnMut(usize, usize),
     stop: &dyn Fn() -> bool,
 ) -> kline::Result<Probe> {
-    let cids = from.clamp(*CIDS.start(), *CIDS.end())..=*CIDS.end();
     let mut out = Probe::default();
     // An open OBD session first has to end: the ECU closes it after P3max of silence (5 s).
     if bus.session().is_some() {
@@ -379,9 +382,7 @@ pub fn probe_with<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalData));
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
-        Kind::Cids => list.extend(cids.map(ConsultRequest::CommonData)),
-        Kind::Define => list.extend(cids.map(ConsultRequest::Define)),
-        Kind::CidsNissan => list.extend(cids.map(ConsultRequest::CommonDataNissan)),
+        Kind::Bitmaps => list.extend(BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
     }
     list.retain(|r| r.cid().is_none_or(|c| !RESTARTS_ECU.contains(&c)));
     let mut total = list.len() + 1;
@@ -420,15 +421,30 @@ pub fn probe_with<L: Link>(
                 break 'run;
             };
             i += 1;
-            if positive
-                && matches!(
-                    r,
-                    ConsultRequest::CommonData(_)
-                        | ConsultRequest::CommonDataNissan(_)
-                        | ConsultRequest::Define(_)
-                )
-            {
-                answered.push(r);
+            match r {
+                ConsultRequest::CommonDataNissan(c) if positive && is_bitmap(c) => {
+                    // A bitmap: the next one of its chain right after it, the CIDs it lists at the end.
+                    let data = match &out.entries.last().map(|e| &e.reply) {
+                        Some(Reply::Positive(d)) if d.len() > 3 => d[3..].to_vec(),
+                        _ => vec![],
+                    };
+                    if let Some((listed, more)) = bitmap_cids(c, &data) {
+                        let next = c + 0x20;
+                        if more && next & 0xFF != 0 {
+                            list.insert(i, ConsultRequest::CommonDataNissan(next));
+                            total += 1;
+                        }
+                        for x in listed {
+                            out.listed.push(x);
+                            if !RESTARTS_ECU.contains(&x) {
+                                list.push(ConsultRequest::CommonDataNissan(x));
+                                total += 1;
+                            }
+                        }
+                    }
+                }
+                ConsultRequest::CommonDataNissan(_) if positive => answered.push(r),
+                _ => {}
             }
             done += 1;
             progress(done, total);
@@ -482,14 +498,9 @@ fn guarded<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest, silent
     Some(positive)
 }
 
-/// One value: the request itself, or for C-8 the definition and, if the ECU took it, the read of
-/// identifier `81`. True if the value came back.
+/// One value; true if it came back.
 fn read<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline::Result<bool> {
-    let positive = send(bus, out, r)?;
-    if positive && matches!(r, ConsultRequest::Define(_)) {
-        return send(bus, out, ConsultRequest::ReadDefined);
-    }
-    Ok(positive)
+    send(bus, out, r)
 }
 
 /// One request of the probe; true if the answer was positive.
@@ -516,14 +527,17 @@ fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
 // read again and again with `22 hh ll 04 01`, also with the engine running. Nothing else is sent.
 
 /// CIDs C-10 may read (`docs/protocol.md` §11.8): the ones the FX35 ECM lists itself in its bitmaps
-/// `1100`/`1120`/`1140`/`1160`/`1200`/`1220`, and a few more; every one answered `62` with the engine
-/// off (2026-12-04), none is in [`RESTARTS_ECU`].
-pub const LIVE_CIDS: [u16; 59] = [
+/// `1100`/`1120`/`1140`/`1160`/`1200`/`1220` and, since C-11, `1300`/`1400`, and a few more; every one
+/// answered `62` with the engine off (2026-12-04), none is in [`RESTARTS_ECU`].
+pub const LIVE_CIDS: [u16; 101] = [
     0x1101, 0x1102, 0x1103, 0x1106, 0x1107, 0x1108, 0x1109, 0x110A, 0x1110, 0x1111, 0x1114, 0x1115, 0x1117,
     0x1118, 0x1119, 0x111A, 0x111B, 0x1123, 0x1124, 0x1125, 0x1126, 0x112B, 0x112D, 0x112E, 0x1135, 0x1136,
     0x1137, 0x1138, 0x1139, 0x1144, 0x1145, 0x1146, 0x1147, 0x1148, 0x1150, 0x1159, 0x115A, 0x1163, 0x1201,
     0x1203, 0x1204, 0x1206, 0x1207, 0x1208, 0x1209, 0x120B, 0x120D, 0x120E, 0x120F, 0x1210, 0x1219, 0x121A,
-    0x121B, 0x121C, 0x1221, 0x1222, 0x1223, 0x122A, 0x122B,
+    0x121B, 0x121C, 0x1221, 0x1222, 0x1223, 0x122A, 0x122B, 0x1302, 0x1303, 0x1304, 0x1305, 0x1307, 0x1308,
+    0x1309, 0x130A, 0x130B, 0x130C, 0x130D, 0x130E, 0x130F, 0x1310, 0x1313, 0x1401, 0x1402, 0x1403, 0x1404,
+    0x1405, 0x1406, 0x1407, 0x1408, 0x1409, 0x140A, 0x140B, 0x140C, 0x140D, 0x1410, 0x1411, 0x1412, 0x1413,
+    0x1414, 0x1415, 0x1416, 0x1417, 0x1418, 0x1419, 0x141A, 0x141B, 0x141C, 0x141D,
 ];
 
 /// An open Consult II session for live data.
@@ -608,10 +622,37 @@ mod tests {
     }
 
     #[test]
+    fn bitmaps_read_as_on_the_fx35() {
+        // 2026-12-04 evening: `1300` -> `7B FF 20 00`, `1100` -> `E4 41 9B E1`.
+        let (l, more) = bitmap_cids(0x1300, &[0x7B, 0xFF, 0x20, 0x00]).expect("bitmap");
+        let want: Vec<u16> = [0x1302, 0x1303, 0x1304, 0x1305]
+            .into_iter()
+            .chain(0x1307..=0x1310)
+            .chain([0x1313])
+            .collect();
+        assert_eq!(l, want);
+        assert!(!more);
+        let (l, more) = bitmap_cids(0x1100, &[0xE4, 0x41, 0x9B, 0xE1]).expect("bitmap");
+        assert_eq!(l[..4], [0x1101, 0x1102, 0x1103, 0x1106]);
+        assert!(more, "1120 follows");
+        assert!(bitmap_cids(0x1100, &[0x00, 0x00, 0x00]).is_none());
+        assert!(is_bitmap(0x1220) && !is_bitmap(0x1221));
+    }
+
+    #[test]
+    fn live_cids_include_the_1300_and_1400_lists() {
+        for c in [0x1302, 0x1313, 0x1401, 0x140D, 0x1410, 0x141D] {
+            assert!(LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+        for c in [0x1301, 0x1306, 0x1311, 0x140E, 0x140F, 0x1420] {
+            assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+    }
+
+    #[test]
     fn cids_that_restart_the_ecu_are_never_sent() {
         for c in RESTARTS_ECU {
             assert!(!is_allowed(&ConsultRequest::CommonDataNissan(c).payload()));
-            assert!(!is_allowed(&ConsultRequest::Define(c).payload()));
         }
     }
 
@@ -624,12 +665,8 @@ mod tests {
             &[0x21, 0x00],
             &[0x21, 0xFF],
             &[0x21, 0x81, 0x04, 0x01],
-            &[0x22, 0x10, 0x00],
-            &[0x22, 0x15, 0xFF],
             &[0x22, 0x11, 0x01, 0x04, 0x01],
             &[0x22, 0x15, 0xFF, 0x04, 0x01],
-            &[0xAC, 0x81, 0x02, 0x11, 0x01],
-            &[0xAC, 0x81, 0x02, 0x15, 0xFF],
             &[0x82],
         ] {
             assert!(is_allowed(ok), "{ok:02X?}");
@@ -641,6 +678,10 @@ mod tests {
             &[0x1A, 0x7F],
             &[0x1A, 0xA0],
             &[0x22, 0x0F, 0xFF],
+            &[0x22, 0x10, 0x00], // the short form of C-7, taken out in C-11
+            &[0x22, 0x15, 0xFF],
+            &[0xAC, 0x81, 0x02, 0x11, 0x01], // definitions of C-8, taken out in C-11
+            &[0xAC, 0x81, 0x02, 0x15, 0xFF],
             &[0xAC, 0x81, 0x83, 0x00, 0x00, 0x00, 0x00],
             &[0xAC, 0x81, 0x02, 0x11, 0x01, 0x02, 0x11, 0x02],
             &[0xAC, 0x82, 0x02, 0x11, 0x01],

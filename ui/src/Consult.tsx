@@ -1,5 +1,5 @@
-// Consult II, stage 3: the read-only probe of docs/protocol.md §11. It records what the engine ECU
-// answers; nothing it finds is shown as a named value until matched against OBD or the manual.
+// Consult II probe (docs/protocol.md §11): data sets (C-1…C-6) and the CIDs the engine ECU lists in
+// its bitmaps (C-11). It records what the ECU answers in a report.
 
 import { useEffect, useState } from "react";
 
@@ -13,23 +13,21 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState<"short" | "cids" | "define" | "cids4" | null>(null);
+  const [running, setRunning] = useState<"short" | "bitmaps" | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
-  const [from, setFrom] = useState("1000");
   const [stopping, setStopping] = useState(false);
-  const fromOk = /^(1[0-5])[0-9a-f]{2}$/i.test(from.trim());
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async (kind: "short" | "cids" | "define" | "cids4", start = from) => {
+  const run = async (kind: "short" | "bitmaps") => {
     onError(null);
     setResult(null);
     setProgress(null);
     setStopping(false);
     setRunning(kind);
     try {
-      setResult(await backend.consultProbe(kind, kind === "short" ? undefined : start.trim()));
+      setResult(await backend.consultProbe(kind));
     } catch (e) {
       onError(asUiError(e));
     } finally {
@@ -42,13 +40,6 @@ export function Consult({ t, live, onError }: Props) {
     setStopping(true);
     void backend.consultStop();
   };
-
-  // The next number after an interrupted number probe, if any is left.
-  const next = (() => {
-    if (!result?.lastCid || result.end === "complete") return null;
-    const x = parseInt(result.lastCid, 16) + 1;
-    return x <= 0x15ff ? x.toString(16).toUpperCase() : null;
-  })();
 
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   return (
@@ -65,26 +56,9 @@ export function Consult({ t, live, onError }: Props) {
         <button className="primary" onClick={() => run("short")} disabled={!!running || live}>
           {running === "short" ? t.consult.running : t.consult.run}
         </button>
-        <button className="secondary" onClick={() => run("cids")} disabled={!!running || live || !fromOk} title={t.consult.cidHint}>
-          {running === "cids" ? t.consult.running : t.consult.runCids}
+        <button className="secondary" onClick={() => run("bitmaps")} disabled={!!running || live} title={t.consult.bitmapsHint}>
+          {running === "bitmaps" ? t.consult.running : t.consult.runBitmaps}
         </button>
-        <button className="secondary" onClick={() => run("define")} disabled={!!running || live || !fromOk} title={t.consult.defineHint}>
-          {running === "define" ? t.consult.running : t.consult.runDefine}
-        </button>
-        <button className="secondary" onClick={() => run("cids4")} disabled={!!running || live || !fromOk} title={t.consult.cids4Hint}>
-          {running === "cids4" ? t.consult.running : t.consult.runCids4}
-        </button>
-        <label className="consult-from" title={t.consult.fromHint}>
-          {t.consult.from}
-          <input
-            value={from}
-            maxLength={4}
-            spellCheck={false}
-            disabled={!!running}
-            aria-invalid={!fromOk}
-            onChange={(e) => setFrom(e.target.value.toUpperCase())}
-          />
-        </label>
         {live && <span className="muted">{t.consult.stopLive}</span>}
         {running && (
           <span className="consult-progress">
@@ -106,7 +80,7 @@ export function Consult({ t, live, onError }: Props) {
             {!result.answered
               ? t.consult.silent
               : result.kind !== "short"
-                ? t.consult.answeredCids(result.ecuId, result.cids)
+                ? t.consult.answeredCids(result.ecuId, result.listed, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>
           {result.restarts.length > 0 && <p className="warn">{t.consult.restarts(result.restarts.join(", "))}</p>}
@@ -114,18 +88,6 @@ export function Consult({ t, live, onError }: Props) {
           {result.end === "ecu-silent" && <p className="warn">{t.consult.endSilent(result.lastCid)}</p>}
           {result.end === "port" && <p className="warn">{t.consult.endPort}</p>}
           <p>{t.consult.saved(result.file)}</p>
-          {next && result.kind !== "short" && (
-            <button
-              className="secondary"
-              disabled={!!running || live}
-              onClick={() => {
-                setFrom(next);
-                void run(result.kind, next);
-              }}
-            >
-              {t.consult.continueFrom(next)}
-            </button>
-          )}
           <button className="link" onClick={() => backend.openFolder("consult")}>
             {t.consult.openFolder}
           </button>

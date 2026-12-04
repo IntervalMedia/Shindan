@@ -659,6 +659,28 @@ impl SimEcu {
                 m.push(id);
                 vec![m]
             }
+            // CID bitmaps as the FX35 ECM has them (C-11), made from the made-up CIDs: one chain per
+            // `1x00` page that has any.
+            [0x22, hi, lo, 0x04, 0x01] if lo & 0x1F == 0 => {
+                let base = u16::from(hi) << 8 | u16::from(lo);
+                let page = base & 0xFF00;
+                let mut bits = 0u32;
+                for &x in c.cids.iter().filter(|&&x| x & 0xFF00 == page) {
+                    if x > base && x < base + 0x20 {
+                        bits |= 1 << (32 - (x - base));
+                    } else if x > base + 0x20 {
+                        bits |= 1;
+                    }
+                }
+                let first = c.cids.iter().any(|&x| x & 0xFF00 == page);
+                if bits == 0 && !(first && lo == 0) {
+                    vec![vec![0x7F, 0x22, 0x12]]
+                } else {
+                    let mut m = vec![0x62, hi, lo];
+                    m.extend(bits.to_be_bytes());
+                    vec![m]
+                }
+            }
             [0x22, hi, lo] | [0x22, hi, lo, 0x04, 0x01]
                 if c.cids.contains(&(u16::from(hi) << 8 | u16::from(lo))) =>
             {

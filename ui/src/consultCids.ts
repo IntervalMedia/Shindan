@@ -18,12 +18,20 @@ export interface CidInfo {
   decode?: (d: number[]) => number;
   digits?: number;
   ref?: string;
+  /// Shown as bits (switches and status flags), not as a number.
+  bits?: boolean;
 }
 
 const u16 = (d: number[]) => (d.length >= 2 ? d[0] * 256 + d[1] : d[0] ?? 0);
 const a = (d: number[]) => d[0] ?? 0;
 const s8 = (d: number[]) => (a(d) > 127 ? a(d) - 256 : a(d));
 const raw = (cid: number, name: string, ref?: string): CidInfo => ({ cid, name, unit: "", status: "raw", ref });
+const bits = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", bits: true });
+const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+/// Listed by the ECM in its bitmaps 1300 and 1400 (C-11). 13xx holds switches on other Nissans.
+export const CIDS_13 = [0x1302, 0x1303, 0x1304, 0x1305, ...range(0x1307, 0x1310), 0x1313];
+export const CIDS_14 = [...range(0x1401, 0x140d), ...range(0x1410, 0x141d)];
 
 export const LIVE_CIDS: CidInfo[] = [
   { cid: 0x1201, name: "ENG SPEED", unit: "rpm", status: "checked", decode: (d) => u16(d) * 12.5, ref: "OBD 0C; EC-98: 650 ± 50 rpm, warm idle" },
@@ -85,12 +93,16 @@ export const LIVE_CIDS: CidInfo[] = [
   raw(0x1108, "1108 (timing variant?)"),
   raw(0x1109, "1109 (timing variant?)"),
   raw(0x1136, "1136"),
+  ...CIDS_13.map(bits),
+  ...CIDS_14.map(bits),
 ];
 
-/// Chosen at first: what can be checked against OBD and the manual on the next test.
+/// Chosen at first: the main engine values.
 export const DEFAULT_LIVE = [
   0x1201, 0x1101, 0x1209, 0x1204, 0x1206, 0x1207, 0x1208, 0x1123, 0x1124, 0x110a, 0x1117, 0x120f, 0x120d, 0x1135, 0x1138, 0x1118, 0x111a,
 ];
 
-export const hexCid = (c: number) => c.toString(16).toUpperCase().padStart(4, "0");
+export function hexCid(c: number): string {
+  return c.toString(16).toUpperCase().padStart(4, "0");
+}
 export const hexBytes = (d: number[]) => d.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");

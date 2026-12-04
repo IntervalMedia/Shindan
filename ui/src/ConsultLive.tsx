@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
-import { DEFAULT_LIVE, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
+import { CIDS_13, CIDS_14, DEFAULT_LIVE, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
 import type { Dict } from "./i18n";
 
 interface Props {
@@ -24,6 +24,7 @@ function loadSelection(): number[] {
 
 /// The decoded value, or for an unknown CID the raw number (1 or 2 bytes), so a trend still shows.
 function value(info: CidInfo, data: number[]): string {
+  if (info.bits) return data.map((b) => b.toString(2).padStart(8, "0").replace(/(\d{4})/, "$1 ")).join("  ");
   if (!info.decode) return String(data.length >= 2 ? data[0] * 256 + data[1] : (data[0] ?? 0));
   return info.decode(data).toFixed(info.digits ?? 0);
 }
@@ -62,8 +63,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     return () => clearInterval(id);
   }, [running]);
 
-  const toggle = (cid: number) => {
-    const next = selected.includes(cid) ? selected.filter((x) => x !== cid) : [...selected, cid];
+  const choose = (next: number[]) => {
     setSelected(next);
     try {
       localStorage.setItem(SELECT_KEY, JSON.stringify(next));
@@ -71,6 +71,9 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
       // not kept
     }
   };
+
+  const toggle = (cid: number) =>
+    choose(selected.includes(cid) ? selected.filter((x) => x !== cid) : [...selected, cid]);
 
   const start = async () => {
     onError(null);
@@ -132,7 +135,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
                 <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
               </div>
               <span className="tile-value">
-                <b className="num">{s ? value(c, s.data) : "—"}</b>
+                <b className={`num${c.bits ? " bits" : ""}`}>{s ? value(c, s.data) : "—"}</b>
                 {c.unit && <small>{c.unit}</small>}
               </span>
               <span className="tile-ref num" title={c.ref}>
@@ -146,6 +149,18 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
 
       <details className="advanced" open={!running}>
         <summary>{C.choose(selected.length)}</summary>
+        <div className="panel-bar">
+          <span className="muted">{C.presets}</span>
+          <button className="secondary" disabled={running} onClick={() => choose(DEFAULT_LIVE)}>
+            {C.presetMain}
+          </button>
+          <button className="secondary" disabled={running} onClick={() => choose(CIDS_13)}>
+            13xx
+          </button>
+          <button className="secondary" disabled={running} onClick={() => choose(CIDS_14)}>
+            14xx
+          </button>
+        </div>
         <div className="cid-pick">
           {LIVE_CIDS.map((c) => (
             <label key={c.cid} className="check">

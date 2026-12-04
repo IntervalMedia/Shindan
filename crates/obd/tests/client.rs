@@ -507,91 +507,76 @@ fn ecu_id_as_the_fx35_ecm_sends_it() {
         }],
         end: consult::End::Complete,
         restarts: vec![],
+        listed: vec![],
     };
     assert_eq!(probe.ecu_id().as_deref(), Some("1CG071"));
 }
 
 #[test]
-fn cid_probe_reads_the_answered_ones_three_times() {
+fn bitmap_probe_reads_only_what_the_bitmaps_list() {
     let (mut client, _) =
         Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
     let mut last = (0, 0);
-    let probe = consult::probe_kind(client.bus_mut(), Wake::Break, consult::Kind::Cids, &mut |d, t| {
-        last = (d, t)
-    })
-    .expect("probe");
-    assert_eq!(last.0, last.1);
-    assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
-    let reads = |cid: [u8; 2]| {
-        probe
-            .entries
-            .iter()
-            .filter(|e| e.request == [0x22, cid[0], cid[1]])
-            .count()
-    };
-    assert_eq!(reads([0x11, 0x01]), 3);
-    assert_eq!(reads([0x10, 0x00]), 1);
-    let text = probe.to_text();
-    assert!(
-        text.contains("22 10 00 … 22 11 00 -> 7F 22 12 (refused) (×257)"),
-        "{text}"
-    );
-    assert!(text.contains("22 11 01 -> 62 11 01"), "{text}");
-    for p in &client.link_mut().received[before..] {
-        assert!(consult::is_allowed(p), "sent {p:02X?}");
-    }
-}
-
-#[test]
-fn define_probe_defines_then_reads_identifier_81() {
-    let (mut client, _) =
-        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
-    let before = client.link_mut().received.len();
     let probe = consult::probe_kind(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Define,
-        &mut |_, _| {},
+        consult::Kind::Bitmaps,
+        &mut |d, t| last = (d, t),
     )
     .expect("probe");
+    assert_eq!(last.0, last.1);
+    assert_eq!(probe.end, consult::End::Complete);
+    assert_eq!(probe.listed, vec![0x1101, 0x130D]);
     assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
-    let text = probe.to_text();
-    assert!(text.contains("AC 81 02 11 01 -> EC 81"), "{text}");
-    assert!(text.contains("21 81 04 01 -> 61 81"), "{text}");
-    // A read only ever follows an accepted definition.
-    let sent: Vec<Vec<u8>> = client.link_mut().received[before..].to_vec();
-    for (i, p) in sent.iter().enumerate() {
-        assert!(consult::is_allowed(p), "sent {p:02X?}");
-        if p[..] == [0x21, 0x81, 0x04, 0x01] {
-            assert_eq!(sent[i - 1][..3], [0xAC, 0x81, 0x02]);
-        }
+    let sent = &client.link_mut().received[before..];
+    assert!(sent.iter().all(|p| consult::is_allowed(p)));
+    let cids: Vec<u16> = sent
+        .iter()
+        .filter_map(|p| match p[..] {
+            [0x22, hi, lo, 0x04, 0x01] => Some(u16::from(hi) << 8 | u16::from(lo)),
+            _ => None,
+        })
+        .collect();
+    // The six bitmaps, then each listed CID three times; nothing else.
+    for c in &cids {
+        assert!(
+            consult::BITMAP_BASES.contains(c) || [0x1101, 0x130D].contains(c),
+            "asked {c:04X}"
+        );
     }
-    let reads = sent.iter().filter(|p| p[..] == [0x21, 0x81, 0x04, 0x01]).count();
-    assert_eq!(reads, 6, "two CIDs, three reads each");
+    assert_eq!(cids.iter().filter(|&&c| c == 0x1101).count(), 3);
+    assert_eq!(cids.iter().filter(|&&c| c == 0x1500).count(), 1);
+    assert!(!sent
+        .iter()
+        .any(|p| p[0] == 0xAC || (p[0] == 0x22 && p.len() == 3)));
+    let text = probe.to_text();
+    assert!(text.contains("22 11 00 04 01 -> 62 11 00 80 00 00 00"), "{text}");
+    assert!(text.contains("listed in the bitmaps (2): 1101 130D"), "{text}");
 }
 
 #[test]
 fn probe_goes_on_after_an_ecu_restart_and_skips_that_cid() {
     let mut cfg = SimConfig::demo();
-    cfg.consult.as_mut().expect("consult").restarts_at = Some(0x1200);
+    let c = cfg.consult.as_mut().expect("consult");
+    c.cids.insert(0x1105);
+    c.restarts_at = Some(0x1105);
     let (mut client, _) =
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
     let probe = consult::probe_with(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Define,
-        0x1100,
+        consult::Kind::Bitmaps,
         &mut |_, _| {},
         &|| false,
     )
     .expect("probe");
     assert_eq!(probe.end, consult::End::Complete);
-    assert_eq!(probe.restarts, vec![0x1200]);
+    assert_eq!(probe.restarts, vec![0x1105]);
     assert_eq!(probe.cids(), vec![0x1101, 0x130D], "before and after the restart");
     let text = probe.to_text();
-    assert!(text.contains("the ECU restarted after CID 1200"), "{text}");
+    assert!(text.contains("the ECU restarted after CID 1105"), "{text}");
     assert!(client.link_mut().received[before..]
         .iter()
         .all(|p| consult::is_allowed(p)));
@@ -599,9 +584,30 @@ fn probe_goes_on_after_an_ecu_restart_and_skips_that_cid() {
     let asked = probe
         .entries
         .iter()
-        .filter(|e| e.request == [0xAC, 0x81, 0x02, 0x12, 0x01])
+        .filter(|e| e.request == [0x22, 0x13, 0x0D, 0x04, 0x01])
         .count();
-    assert_eq!(asked, 2);
+    assert_eq!(asked, 4, "once lost in the restart, then three reads");
+}
+
+#[test]
+fn listed_cids_that_restart_the_ecu_are_not_asked() {
+    let mut cfg = SimConfig::demo();
+    cfg.consult.as_mut().expect("consult").cids.insert(0x12DF);
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Bitmaps,
+        &mut |_, _| {},
+    )
+    .expect("probe");
+    assert!(probe.listed.contains(&0x12DF));
+    assert!(probe.restarts.is_empty());
+    assert!(!probe
+        .entries
+        .iter()
+        .any(|e| e.request == [0x22, 0x12, 0xDF, 0x04, 0x01]));
 }
 
 #[test]
@@ -612,66 +618,18 @@ fn probe_stops_from_the_program_and_ends_the_session() {
     let probe = consult::probe_with(
         client.bus_mut(),
         Wake::Break,
-        consult::Kind::Cids,
-        0x1000,
+        consult::Kind::Bitmaps,
         &mut |_, _| {},
         &|| {
             asked.set(asked.get() + 1);
-            asked.get() > 5
+            asked.get() > 3
         },
     )
     .expect("probe");
     assert_eq!(probe.end, consult::End::Stopped);
-    assert_eq!(probe.last_cid(), Some(0x1003));
+    assert_eq!(probe.last_cid(), Some(0x1100));
     assert_eq!(probe.entries.last().map(|e| e.request.clone()), Some(vec![0x82]));
     assert!(probe.to_text().contains("end: stopped from the program"));
-}
-
-#[test]
-fn cid_probe_starts_where_asked() {
-    let (mut client, _) =
-        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
-    let probe = consult::probe_with(
-        client.bus_mut(),
-        Wake::Break,
-        consult::Kind::Cids,
-        0x1300,
-        &mut |_, _| {},
-        &|| false,
-    )
-    .expect("probe");
-    assert_eq!(probe.entries[1].request, vec![0x22, 0x13, 0x00]);
-    assert_eq!(probe.cids(), vec![0x130D]);
-    assert_eq!(probe.end, consult::End::Complete);
-    assert!(probe.to_text().contains("end: complete"));
-}
-
-#[test]
-fn cid_probe_with_the_nissan_tail() {
-    let (mut client, _) =
-        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
-    let before = client.link_mut().received.len();
-    let probe = consult::probe_kind(
-        client.bus_mut(),
-        Wake::Break,
-        consult::Kind::CidsNissan,
-        &mut |_, _| {},
-    )
-    .expect("probe");
-    assert_eq!(probe.cids(), vec![0x1101, 0x130D]);
-    let text = probe.to_text();
-    assert!(text.contains("22 11 01 04 01 -> 62 11 01"), "{text}");
-    let sent = &client.link_mut().received[before..];
-    assert!(sent.iter().all(|p| consult::is_allowed(p)));
-    let reads = sent
-        .iter()
-        .filter(|p| p[..] == [0x22, 0x11, 0x01, 0x04, 0x01])
-        .count();
-    assert_eq!(reads, 3, "answered numbers are read three times");
-    assert!(
-        !sent.iter().any(|p| p.len() == 3 && p[0] == 0x22),
-        "no short 22 in this probe"
-    );
 }
 
 #[test]

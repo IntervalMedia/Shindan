@@ -230,9 +230,10 @@ What the FX35 answered, session by session, is in `docs/DIARY.md`; the rules abo
 
 ## 11. Consult II on the engine ECU
 
-Stage 3. The probe below (C-1…C-6), the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02, C-9 (§11.6) on 2026-12-03; all are on the allow-list
-(`crates/obd/src/consult.rs`); the test `consult_probe_sends_only_its_list_and_obd_comes_back`
-checks every byte it sends.
+Stage 3. The probe below (C-1…C-6), the CID probe (C-7, §11.4) and the `AC` probe (C-8, §11.5) were approved by the owner on 2026-12-02, C-9 (§11.6) on 2026-12-03, C-10 (§11.8) and C-11 (§11.9) on 2026-12-04.
+Since 0.15.0 (C-11) the blind number probes C-7, C-8 and C-9 are gone, and with them `22 hh ll`
+and `AC 81 02 hh ll` from the allow-list (`crates/obd/src/consult.rs`); the test
+`consult_probe_sends_only_its_list_and_obd_comes_back` checks every byte the probe sends.
 
 The manual confirms the split: the generic scan tool talks ISO 9141 [EC p. EC-135], while
 CONSULT-II has its own functions, among them a data monitor list [EC p. EC-123…134].
@@ -394,6 +395,26 @@ requests in a row without an answer end it with a message. The bytes go to `Cons
 live.csv` (`t_ms;cid;data`). Each value is shown with its bytes and its status: checked against OBD
 on this car, a candidate formula from another Nissan, or bytes of unknown meaning (§11.7).
 
+### 11.9 C-11: only what the bitmaps list
+
+**Approved 2026-12-04, since 0.15.0.** The blind number probes asked every CID of `1000`…`15FF`;
+past `12E0` and `1455` that restarted the ECM every 4 or 8 CIDs (22 times in one evening, the fuel
+pump priming each time). They are replaced by one probe, engine off only (rpm 0 by OBD first):
+
+| # | Bytes | What for |
+|---|---|---|
+| C-11a | `22 1x 00 04 01` for `x` = 0…5 | The first bitmap of each chain |
+| C-11b | `22 1x y0 04 01` while the last bit of the previous bitmap is set, within the same `1x` page | The rest of the chain |
+| C-11c | `22 hh ll 04 01` for each CID a bitmap lists, not in `RESTARTS_ECU`; the ones that answer twice more | The values |
+
+A bitmap is read like OBD PID `00`: four bytes, bit 7 of the first one is the CID after the bitmap,
+the last bit says whether the next bitmap exists. Nothing a bitmap does not list is asked. A CID
+that restarts the ECM anyway is handled as before (§11.6a). The report lists the CIDs the bitmaps
+gave.
+
+C-10 now also reads the 42 CIDs of `1300` and `1400` (101 in all). With no formula known they are
+shown as bits, to watch what changes with the brake, the selector, the A/C and other switches.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read
@@ -432,7 +453,7 @@ timing correction. Engine off, the pedal and throttle candidates fit the manual:
 Switches and relays are not among the 54; on other Nissans they sit in `13xx`. This ECM lists
 `13xx` and `14xx` in bitmaps of their own, `1300` and `1400`, outside the `1100`…`1220` chain
 (`docs/DIARY.md`, 2026-12-04 evening): 15 CIDs `1302`–`1305`, `1307`–`1310`, `1313` (2 bytes) and 27
-CIDs `1401`–`140D`, `1410`–`141D` (1 byte). Not read by C-10 yet.
+CIDs `1401`–`140D`, `1410`–`141D` (1 byte). C-10 reads them since 0.15.0 (§11.9).
 
 Checked on the FX35 with the engine running (2026-12-04 evening, `docs/DIARY.md`): `1201`, `1204`,
 `1206`, `1207`, `1208`, `1123`, `1124`, `110A`, `1117`, `120F`, `120D`, `1135`, `1118`, `111A` with
