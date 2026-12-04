@@ -452,6 +452,11 @@ const ru = {
     safe: "Только запросы чтения: ничего не стирается и не записывается.",
     run: "Запустить разведку",
     runBitmaps: "Номера параметров по маскам",
+    runTcm: "Блок коробки передач",
+    tcmHint: "Только при заглушенном двигателе. Знакомство с блоком коробки (адрес 18): номер блока, маски номеров 1100, 1200, 1300 и номера, которые блок в них перечислит. При первом же молчании разведка останавливается.",
+    answeredTcm: (id: string | null, listed: number, n: number) =>
+      `Блок коробки ответил${id ? `, номер ${id}` : ""}. В масках перечислено номеров: ${listed}, ответили: ${n}.`,
+    silentTcm: "Блок коробки не ответил на адрес 18. Подробности — в отчёте.",
     bitmapsHint: "Только при заглушенном двигателе. Блок сам перечисляет свои номера в масках 1000, 1100 … 1500; читаются только они (около минуты). Номера, которые перезагружают блок, не спрашиваются.",
     stop: "Стоп",
     stopping: "останавливаю…",
@@ -1039,6 +1044,11 @@ const en: Dict = {
     safe: "Read requests only: nothing is cleared or written.",
     run: "Run the probe",
     runBitmaps: "Parameter numbers by bitmaps",
+    runTcm: "Transmission ECU",
+    tcmHint: "Engine off only. A first look at the transmission ECU (address 18): its number, the bitmaps 1100, 1200, 1300 and the numbers it lists in them. The probe stops at the first silence.",
+    answeredTcm: (id, listed, n) =>
+      `The transmission ECU answered${id ? `, number ${id}` : ""}. Numbers listed in the bitmaps: ${listed}; answered: ${n}.`,
+    silentTcm: "The transmission ECU did not answer at address 18. Details are in the report.",
     bitmapsHint: "Engine off only. The ECU lists its numbers in the bitmaps 1000, 1100 … 1500; only those are read (about a minute). Numbers that restart the ECU are never asked.",
     stop: "Stop",
     stopping: "stopping…",

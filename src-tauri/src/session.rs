@@ -1017,7 +1017,7 @@ pub struct ProbeInfo {
     listed: usize,
     /// Listed CIDs that answered.
     cids: usize,
-    /// The probe: `short` or `bitmaps`.
+    /// The probe: `short`, `bitmaps` or `tcm`.
     kind: &'static str,
     /// `complete`, `stopped`, `ecu-silent` or `port`.
     end: &'static str,
@@ -1034,11 +1034,12 @@ struct ProbeProgress {
     total: usize,
 }
 
-/// `kind`: "short" (C-1…C-6) or "bitmaps" (C-11).
+/// `kind`: "short" (C-1…C-6), "bitmaps" (C-11) or "tcm" (C-12, the transmission ECU).
 #[tauri::command]
 pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResult<ProbeInfo> {
     let kind = match kind.as_str() {
         "bitmaps" => consult::Kind::Bitmaps,
+        "tcm" => consult::Kind::Tcm,
         _ => consult::Kind::Short,
     };
     state.probe_stop.store(false, Ordering::SeqCst);
@@ -1059,7 +1060,7 @@ const SNAPSHOT_PIDS: [u8; 14] = [
 fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind) -> CmdResult<ProbeInfo> {
     // The bitmap probe only with the engine stopped: an unknown identifier might restart the ECU,
     // and a restart at idle stalls the engine (2026-12-02, docs/DIARY.md).
-    if kind == consult::Kind::Bitmaps {
+    if matches!(kind, consult::Kind::Bitmaps | consult::Kind::Tcm) {
         match engine_rpm(client, ctx) {
             Some(0) => {}
             Some(r) => return Err(ui_error("engine-running", format!("{r} rpm"))),
@@ -1069,6 +1070,7 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
     let what = match kind {
         consult::Kind::Short => "probe",
         consult::Kind::Bitmaps => "bitmap probe",
+        consult::Kind::Tcm => "TCM probe",
     };
     let mut text = format!(
         "Shindan {} - Consult II {what}\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\nOBD values just before:\r\n",
@@ -1136,6 +1138,7 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         match kind {
             consult::Kind::Short => "",
             consult::Kind::Bitmaps => " CIDs",
+            consult::Kind::Tcm => " TCM",
         }
     );
     let path = files::app_dir(&ctx.app, CONSULT_DIR)?.join(&name);
@@ -1178,6 +1181,7 @@ fn run_probe<L: Link>(client: &mut Client<L>, ctx: &Context, kind: consult::Kind
         kind: match kind {
             consult::Kind::Short => "short",
             consult::Kind::Bitmaps => "bitmaps",
+            consult::Kind::Tcm => "tcm",
         },
         end,
         last_cid: probe.last_cid().map(|x| format!("{x:04X}")),

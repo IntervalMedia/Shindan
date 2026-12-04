@@ -61,6 +61,8 @@ pub struct ConsultSim {
     pub cids: BTreeSet<u16>,
     /// The ECU restarts when asked for this common identifier: no answer, the session is gone.
     pub restarts_at: Option<u16>,
+    /// Physical address the Consult II side answers; the OBD address if `None`.
+    pub address: Option<u8>,
 }
 
 impl SimConfig {
@@ -96,6 +98,7 @@ impl SimConfig {
                 local_ids: [0x01, 0x02, 0x10].into_iter().collect(),
                 cids: [0x1101, 0x130D].into_iter().collect(),
                 restarts_at: None,
+                address: None,
             }),
             refuse_clear: false,
             // Made up. TID 07 (EVAP very small leak, max) over its limit, like the pending code;
@@ -420,7 +423,18 @@ impl SimEcu {
                         }
                         (p.data, true)
                     }
-                    Ok(p) if physical && self.cfg.consult.is_some() && p.target == Some(self.cfg.address) => {
+                    Ok(p)
+                        if physical
+                            && self.cfg.consult.is_some()
+                            && p.target
+                                == Some(
+                                    self.cfg
+                                        .consult
+                                        .as_ref()
+                                        .and_then(|c| c.address)
+                                        .unwrap_or(self.cfg.address),
+                                ) =>
+                    {
                         if p.data == [0x81] {
                             self.consult_peer = p.source;
                         } else if self.consult_peer.is_none() || self.consult_peer != p.source {

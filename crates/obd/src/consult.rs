@@ -18,6 +18,9 @@ use kline::{Bus, Error, Link, Wake};
 
 /// Physical address of the engine ECU (ECM) [NISPROG].
 pub const ECM: u8 = 0x10;
+/// Physical address of the transmission ECU (TCM) in Nissan tools (C-12, docs/protocol.md §11.10).
+/// Not confirmed on the FX35 before the first C-12 run.
+pub const TCM: u8 = 0x18;
 /// Tester address Nissan tools use [NISPROG].
 pub const TESTER: u8 = 0xFC;
 /// The OBD tester address, tried second (our choice, §11 C-1).
@@ -124,6 +127,8 @@ pub struct Entry {
 /// Everything the probe saw.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Probe {
+    /// The ECU asked: [`ECM`] or [`TCM`].
+    pub ecu: u8,
     /// Tester address the ECU answered (`None`: no answer to either).
     pub tester: Option<u8>,
     pub key_bytes: Option<[u8; 2]>,
@@ -217,7 +222,8 @@ impl Probe {
             (Some(t), Some(kb)) => {
                 let _ = writeln!(
                     s,
-                    "session: ECU {ECM:02X}, tester {t:02X}, key bytes {}",
+                    "session: ECU {:02X}, tester {t:02X}, key bytes {}",
+                    self.ecu,
                     hex(&kb)
                 );
             }
@@ -297,10 +303,25 @@ pub enum Kind {
     /// as `22 hh ll 04 01`. Nothing the ECU does not list is asked. The listed CIDs that answer are
     /// read twice more, so values that move show it in one report.
     Bitmaps,
+    /// C-12: the same on the transmission ECU ([`TCM`]), for `11xx`, `12xx` and `13xx` only. It stops
+    /// at the first silence: no restart is gone past.
+    Tcm,
 }
 
 /// First bitmap of each chain (C-11). `10xx` is refused on the FX35; `15xx` was never probed.
 pub const BITMAP_BASES: [u16; 6] = [0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500];
+/// First bitmaps asked of the transmission ECU (C-12).
+pub const TCM_BITMAP_BASES: [u16; 3] = [0x1100, 0x1200, 0x1300];
+
+/// The allow-list of the transmission ECU (C-12): start, ECU ID, `22` with the Nissan tail on
+/// `11xx`–`13xx`, end. Nothing else, whatever [`is_allowed`] lets through for the engine ECU.
+pub fn is_allowed_tcm(payload: &[u8]) -> bool {
+    is_allowed(payload)
+        && matches!(
+            payload,
+            [0x81] | [0x1A, 0x81] | [0x22, 0x11..=0x13, _, 0x04, 0x01] | [0x82]
+        )
+}
 
 /// A CID bitmap is one at `xx00`, `xx20`, … `xxE0`.
 pub fn is_bitmap(cid: u16) -> bool {
@@ -350,14 +371,18 @@ pub fn probe_with<L: Link>(
     progress: &mut dyn FnMut(usize, usize),
     stop: &dyn Fn() -> bool,
 ) -> kline::Result<Probe> {
-    let mut out = Probe::default();
+    let ecu = if kind == Kind::Tcm { TCM } else { ECM };
+    let mut out = Probe {
+        ecu,
+        ..Probe::default()
+    };
     // An open OBD session first has to end: the ECU closes it after P3max of silence (5 s).
     if bus.session().is_some() {
         bus.close();
         bus.link_mut().sleep(SESSION_END);
     }
     for tester in [TESTER, TESTER_OBD] {
-        match bus.connect_to(Address::physical(ECM, tester), wake) {
+        match bus.connect_to(Address::physical(ecu, tester), wake) {
             Ok(s) => {
                 out.tester = Some(tester);
                 out.key_bytes = Some(s.key_bytes);
@@ -383,7 +408,9 @@ pub fn probe_with<L: Link>(
             list.extend((0x00..=0xFF).map(ConsultRequest::LocalDataNissan));
         }
         Kind::Bitmaps => list.extend(BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
+        Kind::Tcm => list.extend(TCM_BITMAP_BASES.map(ConsultRequest::CommonDataNissan)),
     }
+    let max_restarts = if kind == Kind::Tcm { 0 } else { MAX_RESTARTS };
     list.retain(|r| r.cid().is_none_or(|c| !RESTARTS_ECU.contains(&c)));
     let mut total = list.len() + 1;
     let mut done = 0;
@@ -402,11 +429,11 @@ pub fn probe_with<L: Link>(
                 // only met it booting). Skip the first, wake the ECU again, ask the second again.
                 let crashed = i.checked_sub(1).and_then(|k| list[k].cid());
                 match (&out.end, crashed, out.tester) {
-                    (End::EcuSilent(_), Some(cid), Some(tester)) if out.restarts.len() < MAX_RESTARTS => {
+                    (End::EcuSilent(_), Some(cid), Some(tester)) if out.restarts.len() < max_restarts => {
                         out.restarts.push(cid);
                         bus.close();
                         bus.link_mut().sleep(RESTART_WAIT);
-                        match bus.connect_to(Address::physical(ECM, tester), wake) {
+                        match bus.connect_to(Address::physical(ecu, tester), wake) {
                             Ok(_) => {
                                 out.end = End::Complete;
                                 silent = 0;
@@ -506,7 +533,12 @@ fn read<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
 /// One request of the probe; true if the answer was positive.
 fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline::Result<bool> {
     let payload = r.payload();
-    if !is_allowed(&payload) {
+    let allowed = if out.ecu == TCM {
+        is_allowed_tcm(&payload)
+    } else {
+        is_allowed(&payload)
+    };
+    if !allowed {
         return Err(Error::Framing(format!("refused to send {payload:02X?}")));
     }
     let reply = match exchange(bus, &payload) {
@@ -655,6 +687,32 @@ mod tests {
         }
         for c in [0x1301, 0x1306, 0x1311, 0x140E, 0x140F, 0x1420] {
             assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+    }
+
+    #[test]
+    fn the_tcm_gets_only_its_own_list() {
+        for ok in [
+            &[0x81][..],
+            &[0x1A, 0x81],
+            &[0x22, 0x11, 0x00, 0x04, 0x01],
+            &[0x22, 0x13, 0x0D, 0x04, 0x01],
+            &[0x82],
+        ] {
+            assert!(is_allowed_tcm(ok), "{ok:02X?}");
+        }
+        for no in [
+            &[0x1A, 0x80][..],
+            &[0x21, 0x01],
+            &[0x21, 0x81, 0x04, 0x01],
+            &[0x22, 0x14, 0x00, 0x04, 0x01],
+            &[0x22, 0x15, 0x00, 0x04, 0x01],
+            &[0x22, 0x10, 0x00, 0x04, 0x01],
+            &[0xAC, 0x81, 0x02, 0x11, 0x03],
+            &[0x30, 0x00],
+            &[0x14, 0xFF, 0x00],
+        ] {
+            assert!(!is_allowed_tcm(no), "{no:02X?}");
         }
     }
 

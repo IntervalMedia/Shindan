@@ -425,6 +425,27 @@ the five that answered without being listed (`1107`–`1109`, `1136`, `1137`) ar
 answer of the wrong length (11xx and 14xx: 1 byte; 12xx and 13xx: 2) is shown as invalid, a value
 older than three rounds of the list is not shown, and `14xx` is shown as bytes.
 
+### 11.10 C-12: the transmission ECU, first look
+
+**Approved 2026-12-04, since 0.18.0.** The 2003 FX35 manual gives the TCM its own CONSULT-II K-line
+wire (TCM terminal 4, AT-70, AT-107). Nissan DataScan II addresses the TCM at `18`; a Navara D40
+owner reached it at `18` from `FC` with a KKL cable and got key bytes `5D 8F`. None of this is
+confirmed on the FX35. One probe, engine off (rpm 0 by OBD first):
+
+| # | Bytes, to `18` | What for |
+|---|---|---|
+| C-12a | fast init, `81` from `FC`, then from `F1` | Does the TCM answer, with which key bytes |
+| C-12b | `1A 81` | ECU ID |
+| C-12c | `22 11 00 04 01`, `22 12 00 04 01`, `22 13 00 04 01` and their chains | The TCM's own CID lists |
+| C-12d | `22 hh ll 04 01` for each CID listed, the ones that answer twice more | The values, engine off |
+| C-12e | `82` | End |
+
+Its own allow-list (`consult::is_allowed_tcm`): only these forms, `11xx`–`13xx`. Unlike the ECM
+probe, it stops at the first two silences in a row: no TCM restart is gone past. No live data, no
+`AC`, no fault codes before the first run shows what the TCM answers. A Navara D40 map (`1103`
+output speed, `1104` turbine speed, `1106` front carrier, `1108` converter slip, `110B`/`110C` ATF
+temperatures, A − 40 °C) is a lead to check against the run, not a formula to use.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read

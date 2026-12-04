@@ -13,14 +13,14 @@ interface Props {
 }
 
 export function Consult({ t, live, onError }: Props) {
-  const [running, setRunning] = useState<"short" | "bitmaps" | null>(null);
+  const [running, setRunning] = useState<"short" | "bitmaps" | "tcm" | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
   const [stopping, setStopping] = useState(false);
 
   useEffect(() => backend.onProbeProgress(setProgress), []);
 
-  const run = async (kind: "short" | "bitmaps") => {
+  const run = async (kind: "short" | "bitmaps" | "tcm") => {
     onError(null);
     setResult(null);
     setProgress(null);
@@ -59,6 +59,9 @@ export function Consult({ t, live, onError }: Props) {
         <button className="secondary" onClick={() => run("bitmaps")} disabled={!!running || live} title={t.consult.bitmapsHint}>
           {running === "bitmaps" ? t.consult.running : t.consult.runBitmaps}
         </button>
+        <button className="secondary" onClick={() => run("tcm")} disabled={!!running || live} title={t.consult.tcmHint}>
+          {running === "tcm" ? t.consult.running : t.consult.runTcm}
+        </button>
         {live && <span className="muted">{t.consult.stopLive}</span>}
         {running && (
           <span className="consult-progress">
@@ -78,8 +81,12 @@ export function Consult({ t, live, onError }: Props) {
         <div className={`consult-result ${result.answered ? "ok" : ""}`} role="status">
           <b>
             {!result.answered
-              ? t.consult.silent
-              : result.kind !== "short"
+              ? result.kind === "tcm"
+                ? t.consult.silentTcm
+                : t.consult.silent
+              : result.kind === "tcm"
+                ? t.consult.answeredTcm(result.ecuId, result.listed, result.cids)
+                : result.kind !== "short"
                 ? t.consult.answeredCids(result.ecuId, result.listed, result.cids)
                 : t.consult.answered(result.ecuId, result.localIds)}
           </b>

@@ -159,7 +159,7 @@ export interface ProbeInfo {
   /// CIDs the ECU listed in its bitmaps.
   listed: number;
   cids: number;
-  kind: "short" | "bitmaps";
+  kind: "short" | "bitmaps" | "tcm";
   end: "complete" | "stopped" | "ecu-silent" | "port";
   /// The last parameter number asked (hex).
   lastCid: string | null;
@@ -211,7 +211,7 @@ export interface Backend {
   /// Writes a report (`report`, .html, into Reports) or a CSV export (`csv`, into Exports); opens it if asked.
   saveFile(kind: "report" | "csv" | "stall", name: string, content: string, open: boolean): Promise<string>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
-  consultProbe(kind: "short" | "bitmaps"): Promise<ProbeInfo>;
+  consultProbe(kind: "short" | "bitmaps" | "tcm"): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
   consultStop(): Promise<void>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
