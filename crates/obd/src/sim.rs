@@ -45,6 +45,8 @@ pub struct SimConfig {
     pub consult: Option<ConsultSim>,
     /// Refuse mode 04 with `7F 04 22` (conditions not correct), as with the engine running.
     pub refuse_clear: bool,
+    /// Mode 06 results: test ID, component ID, test value, test limit. Empty: `06 00` is refused.
+    pub tests: Vec<(u8, u8, u16, u16)>,
 }
 
 /// The made-up Consult II side of the simulated ECU.
@@ -96,6 +98,18 @@ impl SimConfig {
                 restarts_at: None,
             }),
             refuse_clear: false,
+            // Made up. TID 07 (EVAP very small leak, max) over its limit, like the pending code;
+            // TID 06 never ran since the codes were cleared.
+            tests: vec![
+                (0x01, 0x01, 0x0040, 0x0200),
+                (0x02, 0x81, 0x0300, 0x0100),
+                (0x05, 0x03, 0x0050, 0x00C8),
+                (0x06, 0x83, 0x0000, 0x0000),
+                (0x07, 0x03, 0x0104, 0x00C8),
+                (0x09, 0x04, 0x0078, 0x0190),
+                (0x29, 0x08, 0x0020, 0x0100),
+                (0x2A, 0x88, 0x0090, 0x0010),
+            ],
         }
     }
 
@@ -133,6 +147,8 @@ impl SimConfig {
             p1: Duration::from_millis(16),
             // Not known yet whether it answers Consult II (§11): the probe will tell.
             consult: None,
+            // Mode 06 not read on the car yet.
+            tests: vec![],
             ..Self::demo()
         }
     }
@@ -725,11 +741,40 @@ impl SimEcu {
                 self.cfg.stored.clear();
                 self.cfg.pending.clear();
                 self.cfg.freeze_dtc = None;
+                for t in &mut self.cfg.tests {
+                    t.2 = 0;
+                    t.3 = 0;
+                }
                 self.cfg.monitors_incomplete = self.cfg.monitors_supported;
                 if let Some(r) = self.cfg.readiness.as_mut() {
                     r[0] = 0;
                 }
                 vec![vec![0x44]]
+            }
+            [0x06, base] if base % 0x20 == 0 => {
+                let set: BTreeSet<u8> = self.cfg.tests.iter().map(|t| t.0).collect();
+                if set.iter().all(|&t| t <= base) {
+                    return vec![vec![0x7F, 0x06, 0x12]];
+                }
+                let mut m = vec![0x46, base];
+                m.extend(self.bitmap(base, &set));
+                vec![m]
+            }
+            [0x06, tid] => {
+                let msgs: Vec<Vec<u8>> = self
+                    .cfg
+                    .tests
+                    .iter()
+                    .filter(|t| t.0 == tid)
+                    .map(|&(_, cid, v, l)| {
+                        vec![0x46, tid, cid, (v >> 8) as u8, v as u8, (l >> 8) as u8, l as u8]
+                    })
+                    .collect();
+                if msgs.is_empty() {
+                    vec![vec![0x7F, 0x06, 0x12]]
+                } else {
+                    msgs
+                }
             }
             [0x03] => self.dtc_messages(0x43, &self.cfg.stored),
             [0x07] => self.dtc_messages(0x47, &self.cfg.pending),

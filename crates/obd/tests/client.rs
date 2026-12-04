@@ -213,6 +213,7 @@ fn only_allowed_requests_reach_the_wire() {
         let (mut client, _) =
             Client::connect(SimEcu::new(cfg), &order, Wake::Break, Timing::default()).expect("connect");
         full_scan(&mut client);
+        client.test_results().expect("mode 06");
         // The one request that changes something: only after the user confirms (O-6).
         client.clear_codes().expect("clear");
         let sim = client.into_link();
@@ -672,4 +673,36 @@ fn cid_probe_with_the_nissan_tail() {
         !sent.iter().any(|p| p.len() == 3 && p[0] == 0x22),
         "no short 22 in this probe"
     );
+}
+
+#[test]
+fn test_results_read_each_supported_tid_once() {
+    let (mut client, _) =
+        Client::connect(SimEcu::demo(), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let tests = client.test_results().expect("mode 06");
+    let tids: Vec<u8> = tests.supported[&Some(0x10)].iter().copied().collect();
+    assert_eq!(tids, vec![0x01, 0x02, 0x05, 0x06, 0x07, 0x09, 0x29, 0x2A]);
+    assert_eq!(tests.results.len(), 8);
+    let evap = tests.results.iter().find(|r| r.tid == 0x07).expect("TID 07");
+    assert_eq!((evap.cid, evap.value, evap.limit), (0x03, 0x0104, 0x00C8));
+    assert!(!evap.limit_is_min() && !evap.within(), "over a maximum");
+    let cat = tests.results.iter().find(|r| r.tid == 0x02).expect("TID 02");
+    assert!(cat.limit_is_min() && cat.within(), "above a minimum");
+    let sent: Vec<Vec<u8>> = client.link_mut().received[before..].to_vec();
+    assert_eq!(sent[..2], [vec![0x06, 0x00], vec![0x06, 0x20]], "bitmaps first");
+    assert_eq!(sent.len(), 2 + 8, "then each test once");
+}
+
+#[test]
+fn no_mode_06_is_no_results() {
+    let (mut client, _) = Client::connect(
+        SimEcu::new(SimConfig::fx35_2003()),
+        &ALL,
+        Wake::Break,
+        Timing::default(),
+    )
+    .expect("connect");
+    let tests = client.test_results().expect("mode 06");
+    assert!(tests.supported.is_empty() && tests.results.is_empty());
 }

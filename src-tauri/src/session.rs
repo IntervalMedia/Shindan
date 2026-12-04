@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::applog;
-use crate::files::{self, CONSULT_DIR, LOGS_DIR, RECORDINGS_DIR};
+use crate::files::{self, CONSULT_DIR, LOGS_DIR, RECORDINGS_DIR, TESTS_DIR};
 use crate::links::{DemoLink, SerialLink};
 
 pub const SIMULATOR: &str = "simulator";
@@ -91,6 +91,7 @@ enum Cmd {
     Mark(String, Sender<CmdResult<u64>>),
     ClearCodes(Sender<CmdResult<ClearInfo>>),
     Probe(consult::Kind, u16, Sender<CmdResult<ProbeInfo>>),
+    Tests(Sender<CmdResult<TestsInfo>>),
     Close(Sender<Option<String>>),
 }
 
@@ -547,6 +548,119 @@ pub struct ClearInfo {
     codes: Option<CodesInfo>,
 }
 
+/// One mode 06 result, as the ECU gave it (O-8).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestInfo {
+    ecu: Option<u8>,
+    tid: u8,
+    cid: u8,
+    value: u16,
+    limit: u16,
+    /// The limit is a minimum (bit 7 of the CID); otherwise a maximum.
+    min: bool,
+    /// The value is on the right side of the limit.
+    within: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestsInfo {
+    /// Test IDs each ECU listed as supported; empty when no ECU answers mode 06.
+    supported: Vec<(Option<u8>, Vec<u8>)>,
+    results: Vec<TestInfo>,
+    /// The report in `Documents\Shindan\Tests`.
+    file: String,
+    read_at: String,
+}
+
+/// Mode 06 (O-7, O-8): the results of the tests the ECU ran by itself. Not while live data runs.
+#[tauri::command]
+pub async fn read_tests(state: State<'_, AppState>) -> CmdResult<TestsInfo> {
+    ask(state, Cmd::Tests).await?
+}
+
+fn read_test_results<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResult<TestsInfo> {
+    let tests = match client.test_results() {
+        Ok(t) => t,
+        Err(e) => {
+            applog::write(&format!("test results: {e}"));
+            return Err(e.into());
+        }
+    };
+    let now = Local::now();
+    let mut text = format!(
+        "Shindan {} - on-board test results, OBD mode 06 (docs/protocol.md O-7, O-8)\r\nTime: {}\r\nOBD: {}, key bytes {}, ECU {}\r\n\r\n",
+        env!("CARGO_PKG_VERSION"),
+        now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        ctx.info.protocol,
+        ctx.info.key_bytes,
+        ctx.info.ecu.map_or("?".into(), |a| format!("{a:02X}")),
+    );
+    let hex = |e: Option<u8>| e.map_or("--".into(), |a| format!("{a:02X}"));
+    if tests.supported.is_empty() {
+        text.push_str("No ECU answered 06 00.\r\n");
+    }
+    for (ecu, tids) in &tests.supported {
+        let list: Vec<String> = tids.iter().map(|t| format!("{t:02X}")).collect();
+        text.push_str(&format!(
+            "ECU {}: supported TIDs {}\r\n",
+            hex(*ecu),
+            list.join(" ")
+        ));
+    }
+    text.push_str("\r\nECU TID CID  value limit  (bytes as received after 46)\r\n");
+    for r in &tests.results {
+        text.push_str(&format!(
+            "{}  {:02X}  {:02X}  {:5} {:5}  {} {}  46 {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}\r\n",
+            hex(r.ecu),
+            r.tid,
+            r.cid,
+            r.value,
+            r.limit,
+            if r.limit_is_min() { "min" } else { "max" },
+            if r.within() { "within" } else { "OUTSIDE" },
+            r.tid,
+            r.cid,
+            r.value >> 8,
+            r.value & 0xFF,
+            r.limit >> 8,
+            r.limit & 0xFF,
+        ));
+    }
+    let name = format!("{}.txt", now.format("%Y-%m-%d %H-%M-%S"));
+    let path = files::app_dir(&ctx.app, TESTS_DIR)?.join(&name);
+    std::fs::write(&path, text).map_err(|e| ui_error("files", e.to_string()))?;
+    let outside = tests.results.iter().filter(|r| !r.within()).count();
+    applog::write(&format!(
+        "test results: {} TIDs, {} results, {outside} outside the limit, report {name}",
+        tests.supported.values().map(|s| s.len()).sum::<usize>(),
+        tests.results.len()
+    ));
+    Ok(TestsInfo {
+        supported: tests
+            .supported
+            .iter()
+            .map(|(e, s)| (*e, s.iter().copied().collect()))
+            .collect(),
+        results: tests
+            .results
+            .iter()
+            .map(|r| TestInfo {
+                ecu: r.ecu,
+                tid: r.tid,
+                cid: r.cid,
+                value: r.value,
+                limit: r.limit,
+                min: r.limit_is_min(),
+                within: r.within(),
+            })
+            .collect(),
+        file: name,
+        read_at: now.format("%H:%M:%S").to_string(),
+    })
+}
+
 /// Mode 04, after the user confirmed it in the interface. Not while live data runs.
 #[tauri::command]
 pub async fn clear_codes(state: State<'_, AppState>) -> CmdResult<ClearInfo> {
@@ -923,6 +1037,9 @@ fn restore<L: Link>(
                 Cmd::Probe(_, _, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
+                Cmd::Tests(reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
             }
         }
         match client.reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu) {
@@ -1126,6 +1243,15 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 };
                 quiet_since = Instant::now();
                 keep_alive_misses = 0;
+                let _ = reply.send(r);
+            }
+            Some(Cmd::Tests(reply)) => {
+                let r = if live.is_some() {
+                    Err(ui_error("busy", "live data is running"))
+                } else {
+                    read_test_results(&mut client, &ctx)
+                };
+                quiet_since = Instant::now();
                 let _ = reply.send(r);
             }
             Some(Cmd::Mark(text, reply)) => {

@@ -7,6 +7,7 @@ import { loadView, saveView, ViewSwitch, type DialView } from "./Drive";
 import { Gauge, SPEEDO, TACH } from "./Gauge";
 import { clock, formatText, formatValue } from "./format";
 import { paramName, unitName, type Dict } from "./i18n";
+import { outsideAtIdle, REFERENCE, warmIdle } from "./reference";
 
 /// Start/stop, recording and marks: the same bar on the live and charts tabs.
 export interface LiveBarProps {
@@ -175,15 +176,17 @@ function AlarmEditor({ t, id, unit, alarm, onClose }: { t: Dict; id: string; uni
   );
 }
 
-function Tile({ t, p, value }: { t: Dict; p: ParamInfo; value?: number }) {
+function Tile({ t, p, value, idle }: { t: Dict; p: ParamInfo; value?: number; idle: boolean }) {
   const { alarms } = useAlarms();
   const [editing, setEditing] = useState(false);
   const text = formatText(t, p.id, value);
   const unit = unitName(t, p.unit);
   const alarm = alarms[p.id];
   const alarmed = !text && alarmState(alarm, value) !== null;
+  const ref = REFERENCE[p.id];
+  const off = outsideAtIdle(p.id, value, idle);
   return (
-    <div className={`tile ${alarmed ? "alarm" : ""}`}>
+    <div className={`tile ${alarmed ? "alarm" : ""} ${off ? "off-ref" : ""}`}>
       {editing && <AlarmEditor t={t} id={p.id} unit={unit} alarm={alarm} onClose={() => setEditing(false)} />}
       <div className="tile-head">
         <span className="tile-name" title={paramName(t, p.id)}>
@@ -203,6 +206,12 @@ function Tile({ t, p, value }: { t: Dict; p: ParamInfo; value?: number }) {
       <span className={`tile-value ${text ? "text" : ""}`} title={text ?? undefined}>
         {text ?? <b className="num">{formatValue(p.id, value)}</b>}
         {!text && <small>{unit}</small>}
+      </span>
+      <span className="tile-ref" title={ref ? t.ref.tip(ref.page) : undefined}>
+        {ref?.idle && `${t.ref.idle} ${ref.idle[0]}–${ref.idle[1]}`}
+        {ref?.warmAbove !== undefined && `${t.ref.warm} > ${ref.warmAbove}`}
+        {ref && ` · ${ref.page}`}
+        {off && ` · ${t.ref.outside}`}
       </span>
     </div>
   );
@@ -291,7 +300,7 @@ export function Live(p: Props) {
         )}
         <div className="tiles">
           {shown.filter((x) => view !== "gauges" || (x.id !== "rpm" && x.id !== "speed")).map((x) => (
-            <Tile key={x.id} t={t} p={x} value={p.latest[x.id]} />
+            <Tile key={x.id} t={t} p={x} value={p.latest[x.id]} idle={warmIdle(p.latest)} />
           ))}
         </div>
 

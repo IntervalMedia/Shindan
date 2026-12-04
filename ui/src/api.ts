@@ -81,6 +81,24 @@ export interface EcuCodes {
   freeze: { dtc: string | null; values: Value[] } | null;
 }
 
+export interface TestInfo {
+  ecu: number | null;
+  tid: number;
+  cid: number;
+  value: number;
+  limit: number;
+  /// The limit is a minimum; otherwise a maximum.
+  min: boolean;
+  within: boolean;
+}
+
+export interface TestsInfo {
+  supported: [number | null, number[]][];
+  results: TestInfo[];
+  file: string;
+  readAt: string;
+}
+
 export interface CodesInfo {
   readAt: string;
   ecus: EcuCodes[];
@@ -169,6 +187,8 @@ export interface Backend {
   readCodes(): Promise<CodesInfo>;
   /// Mode 04, only after the user confirmed.
   clearCodes(): Promise<ClearInfo>;
+  /// Mode 06: results of the on-board tests (not while live data runs).
+  readTests(): Promise<TestsInfo>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
   consultProbe(kind: "short" | "cids" | "define" | "cids4", from?: string): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
@@ -183,7 +203,7 @@ export interface Backend {
   deleteRecording(file: string): Promise<void>;
   /// Keeps `fromMs..toMs`; the full original goes to Recordings\Deleted.
   trimRecording(file: string, fromMs: number, toMs: number): Promise<void>;
-  openFolder(which: "recordings" | "logs" | "bundles" | "consult"): Promise<void>;
+  openFolder(which: "recordings" | "logs" | "bundles" | "consult" | "tests"): Promise<void>;
   /// Packs all the app's files into one zip for the developer; returns its name.
   exportBundle(): Promise<string>;
   /// A line for the program log.
@@ -213,6 +233,7 @@ const tauriBackend: Backend = {
   disconnect: () => invoke("disconnect"),
   readCodes: () => invoke("read_codes"),
   clearCodes: () => invoke("clear_codes"),
+  readTests: () => invoke("read_tests"),
   consultProbe: (kind, from) => invoke("consult_probe", { kind, from: from ?? null }),
   consultStop: () => invoke("consult_stop"),
   onProbeProgress: (f) => sub("probe-progress", f),

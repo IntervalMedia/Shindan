@@ -29,6 +29,7 @@ fn main() {
             session::clear_codes,
             session::consult_probe,
             session::consult_stop,
+            session::read_tests,
             files::delete_recording,
             files::trim_recording,
             files::open_folder,

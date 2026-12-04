@@ -37,6 +37,40 @@ pub struct FreezeFrame {
     pub values: BTreeMap<u8, Vec<u8>>,
 }
 
+/// One mode 06 result in the ISO 9141-2 / ISO 14230-4 form of SAE J1979: `46 tid cid` + the test
+/// value and the test limit, two bytes each (O-8). Bit 7 of the CID set: the limit is a minimum.
+/// How to scale the values is up to the manufacturer; value and limit share it, so they compare.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestResult {
+    pub ecu: Ecu,
+    pub tid: u8,
+    pub cid: u8,
+    pub value: u16,
+    pub limit: u16,
+}
+
+impl TestResult {
+    pub fn limit_is_min(&self) -> bool {
+        self.cid & 0x80 != 0
+    }
+
+    /// The value is on the right side of the limit.
+    pub fn within(&self) -> bool {
+        if self.limit_is_min() {
+            self.value >= self.limit
+        } else {
+            self.value <= self.limit
+        }
+    }
+}
+
+/// Mode 06 of every ECU that answered: the supported test IDs and every result.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TestResults {
+    pub supported: BTreeMap<Ecu, BTreeSet<u8>>,
+    pub results: Vec<TestResult>,
+}
+
 pub struct Client<L: Link> {
     bus: Bus<L>,
     /// How many ECUs answered `01 00`: a single-message request is complete once they all have
@@ -123,13 +157,14 @@ impl<L: Link> Client<L> {
         let sid = request.answer_sid();
         // Skip the service byte and the echoed PID / info type (and frame number for mode 02).
         let skip = match request {
-            Request::CurrentData { .. } | Request::VehicleInfo { .. } => 2,
+            Request::CurrentData { .. } | Request::VehicleInfo { .. } | Request::TestResults { .. } => 2,
             Request::FreezeFrame { .. } => 3,
             Request::StoredDtcs | Request::PendingDtcs | Request::ClearCodes => 1,
         };
         let echo_ok = |d: &[u8]| match request {
             Request::CurrentData { pid } | Request::FreezeFrame { pid, .. } => d.get(1) == Some(&pid),
             Request::VehicleInfo { info } => d.get(1) == Some(&info),
+            Request::TestResults { tid } => d.get(1) == Some(&tid),
             _ => true,
         };
         Ok(messages
@@ -161,7 +196,7 @@ impl<L: Link> Client<L> {
             .collect())
     }
 
-    /// Supported PIDs of a mode (01 or 02) per ECU: walks `00`, `20`, `40`… while the last bit
+    /// Supported PIDs of a mode (01 or 02), or test IDs of mode 06, per ECU: walks `00`, `20`, `40`… while the last bit
     /// says the next range exists (O-3).
     pub fn supported(&mut self, service: u8) -> Result<BTreeMap<Ecu, BTreeSet<u8>>> {
         let mut out: BTreeMap<Ecu, BTreeSet<u8>> = BTreeMap::new();
@@ -169,6 +204,7 @@ impl<L: Link> Client<L> {
         loop {
             let request = match service {
                 mode::FREEZE_FRAME => Request::FreezeFrame { pid: base, frame: 0 },
+                mode::TEST_RESULTS => Request::TestResults { tid: base },
                 _ => Request::CurrentData { pid: base },
             };
             let answers = self.send(request)?;
@@ -191,6 +227,29 @@ impl<L: Link> Client<L> {
             }
             base += 0x20;
         }
+    }
+
+    /// Mode 06 (O-7, O-8): the supported test IDs (`06 00`, `06 20`, …), then each of them once.
+    /// An ECU may answer one test ID with several messages, one per component (CID). An ECU that
+    /// refuses `06 00` has no results: an empty answer, not an error.
+    pub fn test_results(&mut self) -> Result<TestResults> {
+        let supported = self.supported(mode::TEST_RESULTS)?;
+        let tids: BTreeSet<u8> = supported.values().flatten().copied().collect();
+        let mut results = Vec::new();
+        for tid in tids {
+            for a in self.send(Request::TestResults { tid })? {
+                if let [cid, v1, v0, l1, l0, ..] = a.data[..] {
+                    results.push(TestResult {
+                        ecu: a.ecu,
+                        tid,
+                        cid,
+                        value: u16::from(v1) << 8 | u16::from(v0),
+                        limit: u16::from(l1) << 8 | u16::from(l0),
+                    });
+                }
+            }
+        }
+        Ok(TestResults { supported, results })
     }
 
     /// Current value of one PID: data bytes per ECU.

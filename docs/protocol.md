@@ -112,12 +112,13 @@ simulator in all three protocols and checks every byte that reached the line.
 | `01 pid` | Current data (`00`, `20`, … list supported PIDs) | [J1979] |
 | `02 pid 00` | Freeze frame 0 | [J1979] |
 | `03` | Confirmed fault codes | [J1979] |
+| `06 tid` | On-board test results (`00`, `20`, … list the supported test IDs) — O-7, O-8 | [J1979][EC p. EC-79] |
 | `07` | Pending fault codes | [J1979] |
 | `09 00`–`09 06` | Vehicle information (VIN, calibration ID) | [J1979] |
 | `04` | **Clear** diagnostic information — only as in O-6 | [J1979][EC p. EC-136] |
 
-Not sent, on purpose: `08` (on-board test control, e.g. the EVAP leak test), `05`/`06` (not used
-yet), and every KWP2000 or Nissan service outside §11 (`10`, `14`, `27`, `2C`–`3D`, …). Consult II
+Not sent, on purpose: `08` (on-board test control, e.g. the EVAP leak test: it makes the ECU act),
+`05` (the FX35 manual lists its oxygen sensor tests under mode 06, EC-79), and every KWP2000 or Nissan service outside §11 (`10`, `14`, `27`, `2C`–`3D`, …). Consult II
 has its own list in §11; those requests go only to the engine ECU by its own address.
 
 | ID | Rule |
@@ -128,6 +129,8 @@ has its own list in §11; those requests go only to the engine ECU by its own ad
 | O-4 | O2 sensor names follow PID 13 (2 banks × 4 sensors) or PID 1D (4 banks × 2). |
 | O-6 | Clearing codes (`04`) was added at the owner's request (2026-12-02). It is sent only by the "Clear codes" button, after a confirmation that says what goes with the codes: freeze frames, test results, readiness of every monitor [EC p. EC-82, EC-136]; and how the manual does it: ignition off for 10 s, then on with the engine stopped [EC p. EC-80]. Never while live data runs; never repeated by itself. What each ECU answered is shown: `44` cleared, `7F 04 code` refused (`22`: conditions not correct). The codes are read again right after. |
 | O-5 | Mode 09 on the K-line: each answer is `49 info n` + 4 bytes; messages are joined by `n`, zero padding dropped. Mode 09 was optional before model year 2005 [J1979]: no answer is not an error. |
+| O-7 | Mode 06, approved by the owner on 2026-12-04: `06 00`, then `06 20`, `06 40`… while the last bit of the previous bitmap is set, as O-3. Read by a button on the Tests tab, once; never while live data runs. Only reads what the ECU found the last time it ran each test; it starts nothing. |
+| O-8 | Then `06 tid` once for every supported test ID. Each answer is `46 tid cid` + test value + test limit, 2 bytes each (ISO 9141-2 / 14230-4 form of [J1979]); bit 7 of the CID set means the limit is a minimum. The manual names the tests of the FX35 2003 by TID and CID, with the code, limit type and unit [EC p. EC-79]; it gives no scaling, so values are shown as sent, with the verdict value ≤ limit (max) or ≥ limit (min). Value and limit 0 / 0 is shown as "no data". The bytes go to a report in `Documents\Shindan\Tests`. |
 | L-1 | Live data polls slow values (temperatures, long-term trims, fuel system status, counters, voltages, catalyst temperatures) once after every 4 fast ones; one pass still reads every chosen value. | At about 5 requests per second on ISO 9141-2, 18 values in a plain round would update each only every 4 s. |
 
 ## 6. Values (mode 01 / 02)
@@ -176,15 +179,23 @@ codes (P1, P30–P33) are shown without a title until checked against the servic
 
 ## 8. Reference values
 
-None yet. Reference values will come only from the FX35 service manual of the right year
-(section EC, "CONSULT-II Reference Value in Data Monitor" and "Specification Value"; AT; BRC),
-each with its page number.
+Only from the FX35 service manual of the right year, each with its page. Shown on the live data
+tiles (`ui/src/reference.ts`). The manual's conditions: engine warmed up, lever in P or N, A/C
+off, no load. A tile is marked when its value is out of the idle range at warm idle (400–1000 rpm,
+speed 0, coolant above 70 °C).
+
+| OBD value | Data Monitor item | Idle | Other | Page |
+|---|---|---|---|---|
+| `10` mass airflow, g/s | MASS AIRFLOW | 2.0–6.0 | 7.0–20.0 at 2,500 rpm | [EC p. EC-138] |
+| `04` calculated load, % | CAL/LD VALUE | 5–35 | 5–35 at 2,500 rpm | [EC p. EC-138] |
+| `0E` timing advance, ° | IGN TIMING (° BTDC) | 13–18 | 25–45 at 2,000 rpm | [EC p. EC-138] |
+| `05` coolant, °C | COOLAN TEMP/S | — | more than 70 after warming up | [EC p. EC-137] |
 
 ## 9. Open questions
 
 | Question | How to check |
 |---|---|
-| The FX35 engine ECU reports PID 01 = `02 06 64 20`: lamp off but **2 codes**, while modes 03 and 07 return none; **misfire and catalyst monitors not supported**, which an OBD-II car should have. Our decoding follows [J1979] byte for byte; is the ECU reporting this, or do we misread it? | Read the same car with another scanner (any ELM327 app shows readiness and the code count) and compare. Check again after a drive with the engine warm. |
+| The FX35 engine ECU reports PID 01 = `02 06 64 20`: lamp off but **2 codes**, while modes 03 and 07 return none; **misfire and catalyst monitors not supported**, which an OBD-II car should have. Our decoding follows [J1979] byte for byte; is the ECU reporting this, or do we misread it? | Read the same car with another scanner (any ELM327 app shows readiness and the code count) and compare. Check again after a drive with the engine warm. The manual lists catalyst tests for this ECU (mode 06 TIDs 01–04, EC-79): if they answer, the catalyst monitor exists and PID 01 under-reports. |
 | Does the break signal make a correct 25 ms pulse through the FTDI cable? | Not needed for the FX35 (5-baud init). Matters for cars with the fast init. |
 | Does the A/T ECU answer OBD requests? | Only `10` answered on the FX35 2003 [FX35]. |
 | Consult II: ECU address, service set, identifier table | Stage 3, read-only, after its own specification in this file. |

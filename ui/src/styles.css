@@ -704,8 +704,8 @@ tr.unsupported td:first-child {
 .tile {
   position: relative;
   display: grid;
-  grid-template-rows: auto 1fr;
-  height: 92px;
+  grid-template-rows: auto 1fr auto;
+  height: 104px;
   gap: 2px;
   padding: 8px 12px;
   background: var(--card);
@@ -1624,4 +1624,41 @@ button.primary.danger {
 }
 .consult-result p.warn {
   color: var(--accent);
+}
+
+/* Reference value from the manual (FX35 2003, section EC), under the value. */
+.tile-ref {
+  min-height: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tile.off-ref .tile-ref {
+  color: var(--accent);
+  font-weight: 600;
+}
+.tests-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+.tests-table th,
+.tests-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.tests-table th.num,
+.tests-table td.num {
+  text-align: right;
+  font-family: var(--font-num);
+}
+.tests-table .state.outside {
+  color: var(--accent);
+  font-weight: 600;
+}
+.tests-table .state.empty {
+  color: var(--muted);
 }

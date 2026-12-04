@@ -177,6 +177,24 @@ export const mockBackend: Backend = {
     await wait(500);
     return codes;
   },
+  readTests: async () => {
+    await wait(400);
+    return {
+      supported: [[0x10, [0x01, 0x02, 0x05, 0x06, 0x07, 0x09, 0x29, 0x2a]]],
+      results: [
+        { ecu: 0x10, tid: 0x01, cid: 0x01, value: 64, limit: 512, min: false, within: true },
+        { ecu: 0x10, tid: 0x02, cid: 0x81, value: 768, limit: 256, min: true, within: true },
+        { ecu: 0x10, tid: 0x05, cid: 0x03, value: 80, limit: 200, min: false, within: true },
+        { ecu: 0x10, tid: 0x06, cid: 0x83, value: 0, limit: 0, min: true, within: true },
+        { ecu: 0x10, tid: 0x07, cid: 0x03, value: 260, limit: 200, min: false, within: false },
+        { ecu: 0x10, tid: 0x09, cid: 0x04, value: 120, limit: 400, min: false, within: true },
+        { ecu: 0x10, tid: 0x29, cid: 0x08, value: 32, limit: 256, min: false, within: true },
+        { ecu: 0x10, tid: 0x2a, cid: 0x88, value: 144, limit: 16, min: true, within: true },
+      ],
+      file: "2026-12-04 17-00-00.txt",
+      readAt: "17:00:00",
+    };
+  },
   clearCodes: async () => {
     await wait(600);
     const cleared = {

@@ -12,6 +12,7 @@ import { Live } from "./Live";
 import { ReadinessView } from "./Readiness";
 import { Recordings } from "./Recordings";
 import { LONG_HISTORY_MS, Trends } from "./Trends";
+import { Tests } from "./Tests";
 
 /// What the chart under the live tiles shows.
 const LIVE_WINDOW_MS = 60_000;
@@ -25,7 +26,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "live" | "trends" | "consult">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "consult">("codes");
   const [codes, setCodes] = useState<CodesInfo | null>(null);
   const [reading, setReading] = useState(false);
   const [live, setLive] = useState(false);
@@ -368,7 +369,7 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(["codes", "readiness", "live", "trends", "consult"] as const).map((k) => (
+              {(["codes", "readiness", "tests", "live", "trends", "consult"] as const).map((k) => (
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
                   {t.tabs[k]}
                   {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
@@ -381,6 +382,7 @@ export function App() {
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
             {tab === "consult" && <Consult t={t} live={live} onError={setError} />}
+            {tab === "tests" && <Tests t={t} lang={lang} live={live} onError={setError} />}
             {tab === "readiness" && <ReadinessView t={t} codes={codes} reading={reading} onRead={readCodes} />}
             {tab === "live" && (
               <Live

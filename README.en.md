@@ -46,9 +46,12 @@ should work the same way, since the protocols are standard; if you try one, plea
   frame. Clearing, with a confirmation that says what goes along with the codes.
 - **Monitor readiness:** which self-tests the ECU has finished since codes were cleared (catalyst,
   EVAP, O2 sensors and more).
+- **Tests (mode 06):** results of the ECU's self-tests — catalysts, EVAP leaks, O2 sensors and their
+  heaters: the latest value, the limit and whether it is within.
 - **Live data:** everything the ECU supports — engine speed, temperatures, fuel trims per bank, mass
   air flow, O2 sensors, timing, load, throttle. Charts of the last 15 minutes, two per chart, over a
-  past recording for comparison.
+  past recording for comparison. Air flow, load, timing and coolant show the FX35 manual's
+  reference with its page.
 - **Your own alarms:** a limit for any value; the tile blinks and the program beeps.
 - **Driving mode:** four big numbers on a dark screen, or a tachometer and speedometer like the
   cluster's; marks with F1–F4.

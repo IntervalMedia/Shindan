@@ -2,7 +2,8 @@
 //!
 //! A request is a value of [`Request`]; there is no way to send arbitrary bytes through
 //! [`crate::Client`]. Every variant reads, except [`Request::ClearCodes`], which the program
-//! sends only after the user confirms it (`docs/protocol.md` §5, rule O-6). On-board test control
+//! sends only after the user confirms it (`docs/protocol.md` §5, rule O-6). Mode `06` reads the
+//! results of tests the ECU ran by itself (O-7, O-8); it starts none. On-board test control
 //! (mode `08`, which runs tests such as the EVAP leak test) and every manufacturer service are
 //! absent on purpose; Consult II has its own list in [`crate::consult`]. The test
 //! `only_allowed_requests_reach_the_wire` checks every byte the simulator receives against both.
@@ -13,6 +14,7 @@ pub mod mode {
     pub const FREEZE_FRAME: u8 = 0x02;
     pub const STORED_DTCS: u8 = 0x03;
     pub const CLEAR_DTCS: u8 = 0x04;
+    pub const TEST_RESULTS: u8 = 0x06;
     pub const PENDING_DTCS: u8 = 0x07;
     pub const VEHICLE_INFO: u8 = 0x09;
 }
@@ -26,6 +28,9 @@ pub enum Request {
     FreezeFrame { pid: u8, frame: u8 },
     /// Mode 03: confirmed fault codes.
     StoredDtcs,
+    /// Mode 06: result of one on-board test (`00`, `20`, … list the supported test IDs). Reads
+    /// what the ECU found the last time it ran the test (O-7, O-8).
+    TestResults { tid: u8 },
     /// Mode 07: pending fault codes (seen in the current or last drive cycle).
     PendingDtcs,
     /// Mode 09: vehicle information (`00` supported, `02` VIN, `04` calibration ID).
@@ -43,6 +48,7 @@ impl Request {
             Request::FreezeFrame { pid, frame } => vec![mode::FREEZE_FRAME, pid, frame],
             Request::StoredDtcs => vec![mode::STORED_DTCS],
             Request::PendingDtcs => vec![mode::PENDING_DTCS],
+            Request::TestResults { tid } => vec![mode::TEST_RESULTS, tid],
             Request::VehicleInfo { info } => vec![mode::VEHICLE_INFO, info],
             Request::ClearCodes => vec![mode::CLEAR_DTCS],
         }
@@ -63,6 +69,7 @@ pub fn is_allowed(payload: &[u8]) -> bool {
         [mode::FREEZE_FRAME, _, _] => true,
         [mode::STORED_DTCS] | [mode::PENDING_DTCS] => true,
         [mode::CLEAR_DTCS] => true,
+        [mode::TEST_RESULTS, _] => true,
         [mode::VEHICLE_INFO, info] => matches!(info, 0x00..=0x06),
         _ => false,
     }
@@ -80,6 +87,8 @@ mod tests {
             Request::StoredDtcs,
             Request::PendingDtcs,
             Request::VehicleInfo { info: 0x02 },
+            Request::TestResults { tid: 0x00 },
+            Request::TestResults { tid: 0x05 },
             Request::ClearCodes,
         ];
         for r in all {
@@ -93,7 +102,8 @@ mod tests {
             &[0x08, 0x01][..],   // on-board test control (EVAP leak test)
             &[0x04, 0x00],       // mode 04 takes no parameters
             &[0x05, 0x01],       // not used
-            &[0x06, 0x01],       // not used yet
+            &[0x06],             // mode 06 needs a test ID
+            &[0x06, 0x01, 0x00], // and nothing after it
             &[0x14, 0xFF, 0x00], // KWP2000 clear diagnostic information
             &[0x27, 0x01],       // security access
             &[0x30, 0x10],       // actuator control

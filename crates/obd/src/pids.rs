@@ -203,8 +203,9 @@ pub fn pid_len(pid: u8) -> Option<usize> {
 }
 
 /// Number of data bytes in an answer, from its first bytes (`None`: not known yet or unknown).
-/// ISO 9141-2 OBD answers (SAE J1979): `41 pid` + PID bytes; `42 pid frame` + PID bytes; `43`/`47`
-/// + 6 bytes (three codes, padded); `49 00|02|04|06 n` + 4 bytes; `7F sid code`.
+/// ISO 9141-2 OBD answers (SAE J1979): `41 pid` and the PID bytes; `42 pid frame` and the PID
+/// bytes; `43`/`47` and 6 bytes (three codes, padded); `46 tid` (mode 06, see below);
+/// `49 00|02|04|06 n` and 4 bytes; `7F sid code`.
 pub fn answer_len(data: &[u8]) -> Option<usize> {
     match *data {
         [0x7F, ..] => Some(3),
@@ -212,6 +213,8 @@ pub fn answer_len(data: &[u8]) -> Option<usize> {
         [0x42, pid, ..] => pid_len(pid).map(|n| 3 + n),
         [0x43, ..] | [0x47, ..] => Some(7),
         [0x44, ..] => Some(1),
+        // Mode 06: `46 00|20|…` + 4 bitmap bytes; `46 tid cid` + test value and limit, 2 bytes each.
+        [0x46, tid, ..] => Some(if tid % 0x20 == 0 { 6 } else { 7 }),
         [0x49, 0x00 | 0x02 | 0x04 | 0x06, ..] => Some(7),
         _ => None,
     }
