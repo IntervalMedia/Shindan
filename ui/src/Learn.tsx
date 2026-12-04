@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { beep } from "./alarms";
 import { backend } from "./api";
 import type { Dict } from "./i18n";
-import { IDLE_CONDITIONS, IDLE_RESULT, IDLE_TICKS, median, PROCEDURES, type ProcedureId } from "./learn";
+import { IDLE_CONDITIONS, IDLE_RESULT, IDLE_TICKS, median, PROCEDURES, type ProcedureId } from "./learnSteps";
 
 interface Props {
   t: Dict;
