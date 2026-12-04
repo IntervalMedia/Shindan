@@ -131,6 +131,20 @@ export const DEFAULT_LIVE = [
   0x1201, 0x1101, 0x1209, 0x1204, 0x1206, 0x1207, 0x1208, 0x1123, 0x1124, 0x110a, 0x1117, 0x120f, 0x120d, 0x1135, 0x1138, 0x1118, 0x111a,
 ];
 
+/// Ready sets of parameters (docs/consult-tools.md): fewer CIDs, faster updates.
+export const PRESETS: { id: string; cids: number[] }[] = [
+  { id: "main", cids: DEFAULT_LIVE },
+  { id: "idle", cids: [0x1201, 0x1101, 0x1209, 0x1204, 0x1206, 0x1207, 0x1208, 0x110a, 0x1117, 0x1123, 0x1124] },
+  { id: "pedal", cids: [0x120d, 0x120e, 0x120f, 0x1210, 0x1302, 0x130a, 0x1201] },
+  { id: "o2", cids: [0x1118, 0x111a, 0x1123, 0x1303, 0x1201, 0x1101] },
+  { id: "vvt", cids: [0x1135, 0x1138, 0x1201, 0x1117] },
+  { id: "load", cids: [0x1201, 0x1101, 0x1302, 0x1307, 0x1313, 0x1223, 0x1103] },
+  { id: "stall", cids: [0x1201, 0x1209, 0x1103, 0x1308, 0x130a, 0x120d] },
+  { id: "13xx", cids: CIDS_13 },
+  { id: "14xx", cids: CIDS_14 },
+];
+
+
 export function hexCid(c: number): string {
   return c.toString(16).toUpperCase().padStart(4, "0");
 }
@@ -141,4 +155,11 @@ export const hexBytes = (d: number[]) => d.map((b) => b.toString(16).toUpperCase
 export function expectedLength(cid: number): number {
   const hi = cid >> 8;
   return hi === 0x12 || hi === 0x13 ? 2 : 1;
+}
+
+/// The value as a number for the stall table and file, or null.
+export function decoded(info: CidInfo, data: number[]): number | null {
+  if (data.length !== expectedLength(info.cid) || !info.decode) return null;
+  const v = info.decode(data);
+  return Number.isFinite(v) ? v : null;
 }

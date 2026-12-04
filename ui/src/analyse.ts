@@ -61,7 +61,25 @@ export interface Analysis {
   idleStats: IdleStats | null;
   warmup: Warmup | null;
   hints: Hint[];
+  fuel: Fuel | null;
 }
+
+/// Fuel estimate from mass air flow (docs/consult-tools.md): warm closed loop only, where the mixture
+/// is close to stoichiometric. A model, not a measurement.
+export const FUEL = { afr: 14.7, densityGperL: 745, minKm: 1 };
+
+export interface Fuel {
+  /// Median at warm idle, L/h.
+  idleLph: number | null;
+  /// Over moving closed-loop samples, L/100 km (at least FUEL.minKm).
+  driveL100: number | null;
+  litres: number;
+  km: number;
+  /// Share of the recording's time the estimate covers.
+  coverage: number;
+}
+
+const lph = (maf: number) => (maf * 3600) / (FUEL.afr * FUEL.densityGperL);
 
 /// The value of `s` at time `t`: the last sample at or before `t`, if it is fresh enough.
 function at(s: Series | undefined, t: number, cursor: { i: number }, maxAge = MAX_AGE_MS): number | undefined {
@@ -85,7 +103,7 @@ function quantile(sorted: number[], q: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-type Row = { t: number; rpm: number; speed?: number; ect?: number; sys?: number; sys2?: number; stft1?: number; ltft1?: number; stft2?: number; ltft2?: number };
+type Row = { t: number; rpm: number; speed?: number; ect?: number; maf?: number; sys?: number; sys2?: number; stft1?: number; ltft1?: number; stft2?: number; ltft2?: number };
 
 function window(rows: Row[]): Window {
   const pick = (k: keyof Row) => median(rows.map((r) => r[k]).filter((v): v is number => v !== undefined));
@@ -124,6 +142,7 @@ export function analyse(series: Series[]): Analysis {
         rpm: rpmS.v[i],
         speed: get("speed", t),
         ect: get("ect", t),
+        maf: get("maf", t),
         sys: get("fuel_sys1", t, STATUS_AGE_MS),
         sys2: get("fuel_sys2", t, STATUS_AGE_MS),
         stft1: get("stft1", t),
@@ -183,5 +202,41 @@ export function analyse(series: Series[]): Analysis {
   }
   if (hints.length === 0 && (idle.n >= 10 || rev.n >= 10 || driving.n >= 10)) hints.push("none");
 
-  return { missing, idle, rev, driving, idleStats, warmup, hints };
+  // Fuel: each interval between two engine speed samples counts with the state at its start.
+  let fuel: Fuel | null = null;
+  if (by.get("maf")?.t.length) {
+    let total = 0;
+    let counted = 0;
+    let litres = 0;
+    let km = 0;
+    let driveL = 0;
+    let driveKm = 0;
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i - 1];
+      const dt = (rows[i].t - r.t) / 1000;
+      if (dt <= 0 || dt * 1000 > MAX_AGE_MS) continue;
+      total += dt;
+      if (!warm(r) || r.maf === undefined || r.speed === undefined) continue;
+      counted += dt;
+      const l = (lph(r.maf) * dt) / 3600;
+      const d = (r.speed * dt) / 3600;
+      litres += l;
+      km += d;
+      if (r.speed > 10) {
+        driveL += l;
+        driveKm += d;
+      }
+    }
+    const idleMaf = idleRows.map((r) => r.maf).filter((v): v is number => v !== undefined);
+    const m = median(idleMaf);
+    fuel = {
+      idleLph: idleMaf.length >= 10 && m !== null ? lph(m) : null,
+      driveL100: driveKm >= FUEL.minKm ? (driveL / driveKm) * 100 : null,
+      litres,
+      km,
+      coverage: total > 0 ? counted / total : 0,
+    };
+  }
+
+  return { missing, idle, rev, driving, idleStats, warmup, hints, fuel };
 }

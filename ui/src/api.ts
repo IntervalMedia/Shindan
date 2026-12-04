@@ -209,7 +209,7 @@ export interface Backend {
   onConsultSample(f: (s: { t: number; cid: number; data: number[] }) => void): () => void;
   onConsultLiveEnded(f: (e: { file: string | null; error: UiError | null }) => void): () => void;
   /// Writes a report (`report`, .html, into Reports) or a CSV export (`csv`, into Exports); opens it if asked.
-  saveFile(kind: "report" | "csv", name: string, content: string, open: boolean): Promise<string>;
+  saveFile(kind: "report" | "csv" | "stall", name: string, content: string, open: boolean): Promise<string>;
   /// Consult II probe (docs/protocol.md §11); progress comes through onProbeProgress.
   consultProbe(kind: "short" | "bitmaps"): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.

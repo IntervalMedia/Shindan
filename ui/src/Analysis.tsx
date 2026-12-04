@@ -1,5 +1,5 @@
 import type { Series } from "./api";
-import { analyse, IDLE_SPEC, TRIM_FLAG, WARM_C, WARM_PAGE, type Window } from "./analyse";
+import { analyse, FUEL, IDLE_SPEC, TRIM_FLAG, WARM_C, WARM_PAGE, type Window } from "./analyse";
 import { paramName, type Dict } from "./i18n";
 
 interface Props {
@@ -105,6 +105,22 @@ export function Analysis({ t, series }: Props) {
         <p className="empty">{A.warmNone}</p>
       )}
       <p className="fine">{A.warmNote}</p>
+
+      <h3>{A.fuelTitle}</h3>
+      {a.fuel ? (
+        <>
+          <p>
+            {A.fuelIdle(a.fuel.idleLph === null ? null : a.fuel.idleLph.toFixed(2))}
+            <br />
+            {A.fuelDrive(a.fuel.driveL100 === null ? null : a.fuel.driveL100.toFixed(1), FUEL.minKm)}
+            <br />
+            {A.fuelTotal(a.fuel.litres.toFixed(2), a.fuel.km.toFixed(1), Math.round(a.fuel.coverage * 100))}
+          </p>
+          <p className="fine">{A.fuelNote(FUEL.afr, FUEL.densityGperL / 1000)}</p>
+        </>
+      ) : (
+        <p className="empty">{A.fuelNone}</p>
+      )}
     </div>
   );
 }

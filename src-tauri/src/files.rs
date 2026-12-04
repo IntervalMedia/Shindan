@@ -231,6 +231,8 @@ pub async fn save_file(
     let (sub, ext) = match kind.as_str() {
         "report" => (REPORTS_DIR, ".html"),
         "csv" => (EXPORTS_DIR, ".csv"),
+        // A stall event of Consult live data (docs/consult-tools.md).
+        "stall" => (CONSULT_DIR, ".csv"),
         _ => return Err(ui_error("files", format!("unknown kind {kind}"))),
     };
     let ok = name.ends_with(ext)

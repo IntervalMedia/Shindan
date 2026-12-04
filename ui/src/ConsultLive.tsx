@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
-import { CIDS_13, CIDS_14, DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, type CidInfo } from "./consultCids";
+import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, type CidInfo } from "./consultCids";
+import { OFFSETS, StallWatch, valueAt, type StallEvent } from "./stall";
 import type { Dict } from "./i18n";
 
 interface Props {
@@ -41,10 +42,26 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
   const latest = useRef(new Map<number, { t: number; data: number[]; at: number }>());
   const times = useRef<number[]>([]);
   const [, setTick] = useState(0);
+  const [events, setEvents] = useState<StallEvent[]>([]);
+  const watch = useRef<StallWatch | null>(null);
+  watch.current ??= new StallWatch((e) => {
+    setEvents((list) => (list.includes(e) ? [...list] : [e, ...list]));
+    if (!e.open && !e.file) {
+      const name = `${stamp(e.at)} stall.csv`;
+      backend
+        .saveFile("stall", name, stallCsv(e), false)
+        .then((f) => {
+          e.file = f;
+          setEvents((list) => [...list]);
+        })
+        .catch((err) => onError(asUiError(err)));
+    }
+  });
 
   useEffect(() => {
     const subs = [
       backend.onConsultSample((s) => {
+        watch.current?.add(s);
         latest.current.set(s.cid, { t: s.t, data: s.data, at: performance.now() });
         times.current.push(performance.now());
         if (times.current.length > 50) times.current.shift();
@@ -53,6 +70,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
         setRunning(false);
         setStopping(false);
         onRunning(false);
+        watch.current?.end(!!e.error);
         if (e.error) onError(e.error);
       }),
     ];
@@ -81,6 +99,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     onError(null);
     latest.current.clear();
     times.current = [];
+    watch.current?.reset();
     try {
       const order = LIVE_CIDS.filter((c) => selected.includes(c.cid)).map((c) => hexCid(c.cid));
       setFile(await backend.consultLiveStart(order, record));
@@ -158,19 +177,25 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
         })}
       </div>
 
+      {events.length > 0 && (
+        <div className="stalls">
+          <h3>{C.stall.title}</h3>
+          {events.map((e) => (
+            <StallView key={e.at.getTime()} e={e} t={t} />
+          ))}
+          <p className="fine">{C.stall.note}</p>
+        </div>
+      )}
+
       <details className="advanced" open={!running}>
         <summary>{C.choose(selected.length)}</summary>
         <div className="panel-bar">
           <span className="muted">{C.presets}</span>
-          <button className="secondary" disabled={running} onClick={() => choose(DEFAULT_LIVE)}>
-            {C.presetMain}
-          </button>
-          <button className="secondary" disabled={running} onClick={() => choose(CIDS_13)}>
-            13xx
-          </button>
-          <button className="secondary" disabled={running} onClick={() => choose(CIDS_14)}>
-            14xx
-          </button>
+          {PRESETS.map((p) => (
+            <button key={p.id} className="secondary" disabled={running} onClick={() => choose(p.cids)} title={C.presetHint[p.id]}>
+              {C.presetName[p.id] ?? p.id}
+            </button>
+          ))}
         </div>
         <div className="cid-pick">
           {LIVE_CIDS.map((c) => (
@@ -204,5 +229,65 @@ function Switches({ names, data, bit }: { names: Record<number, string>; data?: 
         );
       })}
     </ul>
+  );
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const stamp = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+
+const infoOf = (cid: number) => LIVE_CIDS.find((c) => c.cid === cid);
+
+/// The event as CSV: time relative to the stall, the bytes and, where a formula is known, the value.
+function stallCsv(e: StallEvent): string {
+  const lines = ["t_ms;cid;data;value"];
+  for (const s of [...e.samples].sort((a, b) => a.t - b.t)) {
+    const info = infoOf(s.cid);
+    const v = info && !info.switches && !info.hex ? value(info, s.data) : "";
+    lines.push(`${s.t - e.t};${hexCid(s.cid)};${hexBytes(s.data)};${v === "—" ? "" : v}`);
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+function StallView({ e, t }: { e: StallEvent; t: Dict }) {
+  const S = t.consultLive.stall;
+  const cids = LIVE_CIDS.filter((c) => e.samples.some((s) => s.cid === c.cid));
+  const cell = (c: CidInfo, off: number) => {
+    const s = valueAt(e, c.cid, e.t + off);
+    if (!s) return "—";
+    return c.switches || c.hex ? hexBytes(s.data) : value(c, s.data);
+  };
+  return (
+    <div className="stall">
+      <p>
+        <b>{e.at.toLocaleTimeString()}</b> · {S.reason[e.reason]} · {e.open ? S.collecting : e.file ? S.saved(e.file) : S.saving}
+      </p>
+      <table className="tests-table">
+        <thead>
+          <tr>
+            <th>{S.param}</th>
+            {OFFSETS.map((o) => (
+              <th key={o} className="num">
+                {o === 0 ? S.zero : `${o > 0 ? "+" : "−"}${Math.abs(o) / 1000} ${S.s}`}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {cids.map((c) => (
+            <tr key={c.cid}>
+              <td>
+                {c.name} <small className="muted">{c.unit}</small>
+              </td>
+              {OFFSETS.map((o) => (
+                <td key={o} className="num">
+                  {cell(c, o)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
