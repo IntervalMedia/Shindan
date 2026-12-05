@@ -34,6 +34,21 @@ pub const TESTER_OBD: u8 = 0xF1;
 /// Silence that ends an open session: P3max (5 s, ISO 14230-2 / ISO 9141-2) and a margin.
 pub const SESSION_END: Duration = Duration::from_millis(5500);
 
+/// Pause before the second wake-up of another unit. On the FX35 (2026-12-05) the first fast init to
+/// the TCM or AWD ECU right after an OBD session sometimes got only the cable's echo and the next one
+/// answered; nothing is open while a wake-up goes unanswered, so one more is safe.
+pub const WAKE_RETRY: Duration = Duration::from_secs(2);
+
+/// Testers to wake `ecu` from, in order: the ECM from `FC` then `F1`; another unit from `FC` only,
+/// twice (no unverified tester address on a new unit).
+fn wake_testers(ecu: u8) -> &'static [u8] {
+    if ecu == ECM {
+        &[TESTER, TESTER_OBD]
+    } else {
+        &[TESTER, TESTER]
+    }
+}
+
 /// A Consult II request of the probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsultRequest {
@@ -396,13 +411,10 @@ pub fn probe_with<L: Link>(
         bus.close();
         bus.link_mut().sleep(SESSION_END);
     }
-    // Another unit is woken from FC only: no unverified tester address on a new unit.
-    let testers: &[u8] = if ecu == ECM {
-        &[TESTER, TESTER_OBD]
-    } else {
-        &[TESTER]
-    };
-    for &tester in testers {
+    for (i, &tester) in wake_testers(ecu).iter().enumerate() {
+        if i > 0 && ecu != ECM {
+            bus.link_mut().sleep(WAKE_RETRY);
+        }
         match bus.connect_to(Address::physical(ecu, tester), wake) {
             Ok(s) => {
                 out.tester = Some(tester);
@@ -633,12 +645,10 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Resul
         bus.close();
         bus.link_mut().sleep(SESSION_END);
     }
-    let testers: &[u8] = if ecu == ECM {
-        &[TESTER, TESTER_OBD]
-    } else {
-        &[TESTER]
-    };
-    for &tester in testers {
+    for (i, &tester) in wake_testers(ecu).iter().enumerate() {
+        if i > 0 && ecu != ECM {
+            bus.link_mut().sleep(WAKE_RETRY);
+        }
         match bus.connect_to(Address::physical(ecu, tester), wake) {
             Ok(s) => {
                 // A live list holds only for the ECU it was taken on.

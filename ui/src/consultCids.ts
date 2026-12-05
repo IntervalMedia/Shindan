@@ -201,7 +201,7 @@ const TCM_NAMED: CidInfo[] = [
   cand(0x1104, "TURBINE REV", "rpm", rpm32),
   cand(0x1105, "F SUN GW REV", "rpm", rpm32),
   cand(0x1106, "F CARR GR REV", "rpm", rpm32),
-  cand(0x1107, "ENGINE SPEED", "rpm", rpm32),
+  { ...cand(0x1107, "ENGINE SPEED", "rpm", rpm32, 0, "= ECM 1201 at idle"), status: "checked" },
   cand(0x1108, "TC SLIP SPEED", "rpm", (d) => a(d) * 2),
   cand(0x1109, "ACCELE POSI", "", (d) => (a(d) * 62) / 255, 1),
   cand(0x110a, "THROTTLE POSI", "", (d) => a(d) * 0.5, 1),
@@ -229,21 +229,26 @@ const TCM_NAMED: CidInfo[] = [
   { cid: 0x1121, name: "UNIT CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x1122, name: "UNIT CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x1123, name: "UNIT CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  cand(0x1124, "TRGT GR RATIO", "", (d) => (a(d) * 4) / 256, 2),
+  // Published as TRGT GR RATIO, but on the FX35 it follows engine speed, slightly ahead (2026-12-05).
+  { cid: 0x1124, name: "1124", unit: "", status: "raw", hex: true, ref: "follows engine speed" },
   cand(0x113c, "VEHICLE SPEED", "km/h", a),
   sw(0x1302, "ATF pressure switches", { 0: "ATF PRES SW 1", 1: "ATF PRES SW 2", 2: "ATF PRES SW 3", 3: "ATF PRES SW 4?", 4: "ATF PRES SW 5", 5: "ATF PRES SW 6" }, "AT-113…115"),
-  sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115"),
-  sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115"),
+  sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115", [0, 1]),
+  sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115", [3]),
   sw(0x1305, "TCS, ACC signals", { 0: "TCS SIGNAL 2", 1: "TCS SIGNAL 1", 2: "TCS GR/P KEEP", 3: "ACC SIGNAL?", 4: "ACC OD CUT?", 5: "ABS SIGNAL" }, "AT-113…115"),
-  sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115"),
-  sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115"),
+  sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115", [0, 1, 2, 3]),
+  sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115", [1, 2]),
   { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "AT-113…115" },
   cand(0x130b, "GEAR", "", (d) => a(d) + 1),
   cand(0x130d, "NEXT GR POSI", "", a),
   cand(0x130f, "SHIFT MODE", "", a),
   cand(0x1310, "MANU GR POSI", "", a),
 ];
-const AWD_NAMED: CidInfo[] = [cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45")];
+const AWD_NAMED: CidInfo[] = [
+  cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45"),
+  // b2 with the engine stopped, b3 running (2026-12-05); TF-45 lists ENG SPEED SIG RUN/STOP.
+  sw(0x1302, "Engine signal?", { 2: "ENG STOP?", 3: "ENG RUN?" }, "TF-45", [2, 3]),
+];
 const TCM_CIDS = [
   ...range(0x1101, 0x111f), ...range(0x1121, 0x112e), 0x113b, 0x113c, ...range(0x1201, 0x1207), ...range(0x122f, 0x123a),
   ...range(0x1301, 0x130b), 0x130d, ...range(0x130f, 0x1311), 0x1321, 0x1322,

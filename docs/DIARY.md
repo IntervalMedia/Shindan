@@ -251,3 +251,48 @@ All in range; `1208` near the top, coolant not yet at full temperature. No idle 
 stored or pending codes before and after. Fuel at idle by the estimate: about 1.25 L/h.
 
 Not done this time: 13xx with the engine running (A/C, steering, cooling fan) and the stall watch.
+
+## 2026-12-05, afternoon — TCM and AWD live data (0.23.0)
+
+Engine running, warm, car standing in P with the parking brake on. No reading stopped on silence.
+Twice the first wake-up of the TCM got no answer right after an OBD session; pressing Start again
+worked (since 0.24.0 the program wakes another unit a second time by itself, 2 s later). No
+voltmeter reading this time.
+
+**ATF set, 26 s.** `110B`/`110C` 71/72 °C (A − 40), sensor voltages `110D`/`110E` 1.02/0.82 V
+(at 25/28 °C in the morning: 2.46/2.14 V, so a falling NTC curve, as it should be). `110F` 13.6 V
+with the engine running (11.6 V in the morning, engine off). `112B`–`112E` again equal `110B`–`110E`.
+
+**Speeds, 41 s, two revs to about 2000.** `1107` ENGINE SPEED (A × 32) 640 rpm at idle, the ECM's
+`1201` read 625–663 this morning; 2000–2300 at the revs. `1104` TURBINE REV just below it
+(608 at idle) and `1106` F CARR GR REV at a fixed 0.68 of the turbine in P: both behave as named.
+`1101`–`1103`, `113C`, `1105`, `111C` 0, standing in P. `1108` TC SLIP 2–28 (× 2), noisy, not the
+engine–turbine difference: scale or sign unknown. `1124` (published as TRGT GR RATIO) follows
+engine speed, slightly ahead of it: not a ratio on this TCM. `130B` 0 (GEAR 1).
+
+**Selector, 31 s** (brake, P → R → N → D, manual mode with + and −, D, P):
+
+| t, s | Change | Meaning |
+|---|---|---|
+| 5.4 / 26.9 | `1304` b3 1 / 0 | BRAKE SW |
+| 7.7 / 11.0 / 14.2 | `1307` b0 → b1 → b2 → b3 | P, R, N, D indicators |
+| 7.7 | `1309` b1 0, b2 1; back at N | STARTER RELAY in P/N, BACK-UP LAMP in R |
+| 16.3–22.7 | `1307` 0, `1303` b0 1 b1 0, `130F` 4 | manual mode; SHIFT MODE 0 auto, 4 manual |
+| 22.7 / 24.8 | `1307` b3, then b0 | D, P |
+
+The + and − taps (`1303` b2/b3) were not caught: each bit is read about once a second. `1309` b6
+(unnamed) follows P/N like b1. `130A` low bits: P `04`, R `0C`, N `04`, D `00`, manual `03` (b7
+always 1); not the one-hot of the source.
+
+**Solenoids, 50 s, P then D on the brake.** Commanded and measured equal within a count throughout:
+line pressure 0.56–0.58 A, I/C 0.70–0.72, FR/B 0.67–0.69, D/C 0.72–0.74, TCC and HLR/C 0.01 A.
+At the shift to D, line pressure and I/C dipped to 0.54 and 0.59–0.62 A for about 2 s.
+
+**AWD, 52 s** (P, D on the brake, steering left then right). `1110` ETS SOLENOID 0 A all along.
+`1302` `08 0C` with the engine running, `04 0C` with it stopped this morning: b3/b2 look like
+ENG SPEED SIG RUN/STOP. `1106` 107–112 running, 95 engine off: tracks the supply (about A / 8 V,
+not confirmed). `110B`/`110C` D4/D5 running, F8 off. `1206` and `1208` 30 running, 0 off. `1301`
+b4 cleared for about 5 s once. Steering changed nothing, as expected standing.
+
+After the last run the OBD link did not come back (keep-alive unanswered, then the port closed).
+

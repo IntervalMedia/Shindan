@@ -587,6 +587,13 @@ CV1/CV2/SV1/SV2, `1313` 2WD/4WD b2.
 
 **AWD:** `1110` ETS SOLENOID A × 0.02 A. Nothing else.
 
+**Seen on the FX35 (2026-12-05 afternoon, `docs/DIARY.md`).** TCM `1107` ENGINE SPEED (A × 32)
+matches the ECM at idle: checked. Bits, 1 = on: `1304` b3 BRAKE SW; `1307` b0–b3 P/R/N/D; `1303` b0
+manual mode, b1 non-manual; `1309` b1 starter relay (P/N), b2 back-up lamp (R). `130F` 0 auto,
+4 manual. ATF temperatures and their sensor voltages move as an NTC should. `1124` follows engine
+speed: the TRGT GR RATIO formula does not apply, shown as bytes. AWD `1302` b2 engine stopped, b3
+running.
+
 **Against the bytes of 2026-12-05 (engine off, P).** Supply: TCM `110F` 11.60 V, ABS `1118` 11.54 V,
 ECM `1103` (×0.08) 11.68 V: three ECUs agree, a voltmeter will settle the scale. ATF 25/28 °C, sensor
 voltages 2.46/2.14 V. Commanded and measured currents equal in pairs (0.52, 0.78, 0.75, 0.79 A; TCC

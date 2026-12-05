@@ -966,3 +966,24 @@ fn unit_live_refuses_another_id_and_the_abs() {
     let sent = &client.link_mut().received[before..];
     assert!(!sent.iter().any(|p| p[0] == 0x22), "no data request: {sent:02X?}");
 }
+
+#[test]
+fn a_silent_unit_gets_two_wake_ups_from_fc_and_nothing_else() {
+    let mut client = fx35();
+    client.supported(0x01).expect("supported");
+    let before = client.link_mut().received.len();
+    let probe = consult::probe_kind(
+        client.bus_mut(),
+        Wake::Break,
+        consult::Kind::Unit(consult::TCM, true),
+        &mut |_, _| {},
+    )
+    .expect("probe");
+    assert_eq!(probe.tester, None);
+    assert_eq!(probe.no_answer.len(), 2, "{:?}", probe.no_answer);
+    let sent = &client.link_mut().received[before..];
+    assert!(sent.iter().all(|p| p[..] == [0x81]), "only wake-ups: {sent:02X?}");
+    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::AWD)
+        .expect("open")
+        .is_none());
+}
