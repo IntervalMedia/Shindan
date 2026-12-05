@@ -17,6 +17,9 @@ second). Ready sets in the parameter list, each only from the CIDs the ECM lists
 | Valve timing | `1135 1138 1201 1117` | phase against solenoid duty |
 | Load and fan | `1201 1101 1302 1307 1313 1223 1103` | A/C, electrical loads, cooling fan, supply voltage |
 | Stall | `1201 1209 1103 1308 130A 120D` | the stall watch below |
+| 13xx | `1302`–`1305`, `1307`–`1310`, `1313` | switches and states, as bits; ✓ = bit seen change on the FX35 |
+| 14xx | `1401`–`140D`, `1410`–`141D` | probably the freeze frame, as bytes |
+| 15xx | `1502`–`150A` | laid out like 13xx, meaning unknown (since 0.21.0) |
 
 ## Stall watch
 

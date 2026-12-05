@@ -200,3 +200,54 @@ and dropped once at the start of live data; woken again a minute later, everythi
 answered. Two Consult live runs stopped before the first value left empty CSV files; 0.14.3
 deletes such files.
 
+## 2026-12-05, morning — `1500`, the other three units, 13xx bits (0.20.0)
+
+Ignition on, engine off (coolant 70–74 °C, it had run before), car in P, parking brake on, then
+the engine started. Nothing restarted, no probe stopped on silence; the fuel pump did not prime
+during the probes.
+
+**ECM bitmap probe.** `1500` → `7F C0 00 00`: `1502`–`150A`, nine 2-byte CIDs, the same three times
+(`docs/protocol.md` §11.9). With them the ECM lists 105 CIDs. The rest answered as on 2026-12-04.
+
+**TCM `18`, ABS/VDC `28`, AWD `22`.** All three answer from `FC` (§11.13): IDs `CL101`, `CG100`,
+`CG100`; ABS key bytes `6D 8F`, the others `5D 8F`. Bitmaps list 83, 33 and 24 CIDs; in research
+mode each list was read three times without a restart. The first AWD wake-up got only the cable's
+echo; the next one answered. No warning lamps were reported.
+
+**13xx live, 90 s, engine off**, the actions done in order, then (not in the plan) brake held while
+going through every selector position. Transitions:
+
+| t, s | CID | Bits | Action |
+|---|---|---|---|
+| 14.9 | `1304` | b4 0 → 1, stays | heater fan on |
+| 53.9 / 57.6 | `1305` | b2 1, then 0 | brake pressed and released |
+| 54.8 / 56.6 | `130D` | b4 1 → 0 and b5 0 → 1, back | same press |
+| 63.2–76.2 | `1305` b2, `130D` b4/b5 | pressed all along | brake held |
+| 64.6 / 68.4 / 70.3 / 75.9 | `1302` | b2 0, 1, 0, 1 | P → R, N, D (and lower), back to P |
+
+So 1 = on, and `1302` b2 is 1 in P and N. `1303` b6/b7 flicker the whole time (front O2 rich/lean
+bits with the engine off). Headlights, rear defogger and the cruise buttons changed nothing:
+`1302` b5 LOAD SIGNAL and `130D` b0–b3 stayed 0 with the engine off. `130B` b2/b3 and `1307` b1 were
+0 in the probe at 09:05 and 1 at 09:11.
+
+**Consult idle, 36 s, warm-ish (coolant 75 °C)**, against the manual:
+
+| CID | Value | Manual |
+|---|---|---|
+| `1201` | 625–663 rpm | EC-98 650 ± 50 |
+| `1209` | 3.6–4.0 g/s | EC-139 2.0–6.0 |
+| `1204` | 1.19–1.21 V | EC-138 1.1–1.5 |
+| `1206`/`1207` | 2.40–2.55 ms | EC-139 2.0–3.0 |
+| `1208` | 3.33–3.43 ms | EC-138 2.5–3.5 |
+| `1123`/`1124` | 100–103 % | about 100 |
+| `110A` | 15–17° | EC-139 13–18 |
+| `1117` | 23–24 % | EC-139 5–35 |
+
+All in range; `1208` near the top, coolant not yet at full temperature. No idle learning needed.
+
+**OBD, 59 s**: idle 650 rpm, then 28 s between 1400 and 2600 rpm (steady 2600 only for the last
+7 s), then idle. Trims STFT −12…+8 %, LTFT −5…+5 %; both front O2 sensors switch 0.04–0.8/0.9 V; MAF
+3.7–3.9 g/s at idle, about 14 g/s at 2600; timing 15–16° at idle, about 43° at 2600 off load. No
+stored or pending codes before and after. Fuel at idle by the estimate: about 1.25 L/h.
+
+Not done this time: 13xx with the engine running (A/C, steering, cooling fan) and the stall watch.

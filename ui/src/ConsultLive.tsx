@@ -161,7 +161,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
                 <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
               </div>
               {c.switches ? (
-                <Switches names={c.switches} data={old ? undefined : s?.data} bit={C.bit} />
+                <Switches names={c.switches} seen={c.seen} data={old ? undefined : s?.data} bit={C.bit} />
               ) : (
                 <span className="tile-value">
                   <b className={`num${c.hex ? " bits" : ""}`}>{s && !old ? value(c, s.data) : "—"}</b>
@@ -214,7 +214,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
 
 /// 13xx: A = states, B = the bits the ECM supports. Only supported bits are shown; before the first
 /// answer, the named ones.
-function Switches({ names, data, bit }: { names: Record<number, string>; data?: number[]; bit: (n: number) => string }) {
+function Switches({ names, seen, data, bit }: { names: Record<number, string>; seen?: number[]; data?: number[]; bit: (n: number) => string }) {
   const [a, b] = data && data.length === 2 ? data : [undefined, undefined];
   const shown = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => (b === undefined ? n in names : (b >> n) & 1));
   return (
@@ -225,6 +225,7 @@ function Switches({ names, data, bit }: { names: Record<number, string>; data?: 
           <li key={n} className={on ? "on" : ""}>
             <i>{on === null ? "·" : on ? "1" : "0"}</i>
             {names[n] ?? bit(n)}
+            {seen?.includes(n) ? " ✓" : ""}
           </li>
         );
       })}

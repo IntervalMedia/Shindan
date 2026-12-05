@@ -23,6 +23,8 @@ export interface CidInfo {
   /// 13xx: two bytes, A = states and B = which bits the ECM supports (b0 = LSB); names of the bits
   /// by number. Unnamed supported bits are shown by number.
   switches?: Record<number, string>;
+  /// Bits seen change with the matching action on this car (docs/DIARY.md, 2026-12-05): 1 = on.
+  seen?: number[];
 }
 
 // A short answer gives NaN, never a plausible number from part of the bytes.
@@ -31,30 +33,33 @@ const a = (d: number[]) => (d.length >= 1 ? d[0] : NaN);
 const s8 = (d: number[]) => (a(d) > 127 ? a(d) - 256 : a(d));
 const raw = (cid: number, name: string, ref?: string): CidInfo => ({ cid, name, unit: "", status: "raw", ref });
 const stored = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", hex: true, ref: "freeze frame?" });
-const sw = (cid: number, name: string, switches: Record<number, string>, ref?: string): CidInfo => ({
+const sw = (cid: number, name: string, switches: Record<number, string>, ref?: string, seen?: number[]): CidInfo => ({
   cid,
   name,
   unit: "",
   status: "candidate",
   switches,
   ref,
+  seen,
 });
+/// 15xx: the same two-byte layout as 13xx (A = states, B = supported bits); meaning unknown.
+const sw15 = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", switches: {}, ref: "switches?" });
 
 /// 13xx switch and status bits: names are the manual's Data Monitor items (EC-128…EC-131), bit
 /// positions from an older Nissan catalog and later Nissan CAN definitions (docs/protocol.md §11.7).
 /// Candidates until each bit is seen change on this car.
 const SWITCHES: CidInfo[] = [
-  sw(0x1302, "Switches: throttle, P/N, A/C, loads", { 0: "CLSD THL POS", 1: "START SIGNAL", 2: "P/N POSI SW", 3: "PW/ST SIGNAL", 4: "AIR COND SIG", 5: "LOAD SIGNAL" }, "EC-129"),
+  sw(0x1302, "Switches: throttle, P/N, A/C, loads", { 0: "CLSD THL POS", 1: "START SIGNAL", 2: "P/N POSI SW", 3: "PW/ST SIGNAL", 4: "AIR COND SIG", 5: "LOAD SIGNAL" }, "EC-129", [2]),
   sw(0x1303, "O2 sensors rich/lean", { 4: "HO2S2 MNTR (B2)", 5: "HO2S2 MNTR (B1)", 6: "HO2S1 MNTR (B2)", 7: "HO2S1 MNTR (B1)" }, "EC-128"),
-  sw(0x1304, "Ignition, heater fan", { 4: "HEATER FAN SW", 7: "IGNITION SW" }, "EC-129"),
-  sw(0x1305, "Brake, idle learning", { 2: "BRAKE SW", 6: "IDL A/V LEARN" }, "EC-129, EC-130"),
+  sw(0x1304, "Ignition, heater fan", { 4: "HEATER FAN SW", 7: "IGNITION SW" }, "EC-129", [4]),
+  sw(0x1305, "Brake, idle learning", { 2: "BRAKE SW", 6: "IDL A/V LEARN" }, "EC-129, EC-130", [2]),
   sw(0x1307, "A/C relay", { 1: "Idle control?", 6: "AIR COND RLY" }, "EC-130"),
   sw(0x1308, "Fuel pump relay", { 3: "FUEL PUMP RLY" }, "EC-130"),
   sw(0x1309, "EVAP vent valve", { 1: "VENT CONT/V" }, "EC-130"),
   sw(0x130a, "Throttle relay", { 4: "THRTL RELAY" }, "EC-130"),
   sw(0x130b, "O2 sensor heaters", { 0: "HO2S2 HTR (B2)", 1: "HO2S2 HTR (B1)", 2: "HO2S1 HTR (B2)", 3: "HO2S1 HTR (B1)" }, "EC-130"),
   sw(0x130c, "Readiness (SRT)", { 0: "Catalyst", 2: "EVAP", 5: "HO2S", 6: "HO2S HTR" }, "EC-74; OBD 01"),
-  sw(0x130d, "ASCD switches, brake", { 0: "MAIN SW", 1: "CANCEL SW", 2: "RESUME/ACC SW", 3: "SET SW", 4: "BRAKE SW1", 5: "BRAKE SW2" }, "EC-130, EC-131"),
+  sw(0x130d, "ASCD switches, brake", { 0: "MAIN SW", 1: "CANCEL SW", 2: "RESUME/ACC SW", 3: "SET SW", 4: "BRAKE SW1", 5: "BRAKE SW2" }, "EC-130, EC-131", [4, 5]),
   sw(0x130e, "ASCD, A/T overdrive", { 0: "VHCL SPD CUT", 1: "LO SPEED CUT", 2: "CRUISE LAMP", 3: "AT OD MONITOR", 4: "AT OD CANCEL", 5: "SET LAMP" }, "EC-131"),
   sw(0x130f, "Communication status?", { 0: "Initial?", 1: "Transmit?", 2: "TCM?", 3: "VDC/TCS/ABS?", 4: "Meter?", 5: "ICC?", 6: "BCM?", 7: "IPDM E/R?" }),
   sw(0x1310, "1310", {}),
@@ -66,6 +71,8 @@ const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i)
 /// likely the freeze frame (older Nissan K-line scanners list 2214 as freeze-frame data).
 export const CIDS_13 = [0x1302, 0x1303, 0x1304, 0x1305, ...range(0x1307, 0x1310), 0x1313];
 export const CIDS_14 = [...range(0x1401, 0x140d), ...range(0x1410, 0x141d)];
+/// Listed in the 1500 bitmap (2026-12-05): two bytes each, like 13xx.
+export const CIDS_15 = range(0x1502, 0x150a);
 
 export const LIVE_CIDS: CidInfo[] = [
   { cid: 0x1201, name: "ENG SPEED", unit: "rpm", status: "checked", decode: (d) => u16(d) * 12.5, ref: "OBD 0C; EC-98: 650 ± 50 rpm, warm idle" },
@@ -124,6 +131,7 @@ export const LIVE_CIDS: CidInfo[] = [
   raw(0x122a, "ASCD vehicle speed?"),
   ...SWITCHES,
   ...CIDS_14.map(stored),
+  ...CIDS_15.map(sw15),
 ];
 
 /// Chosen at first: the main engine values.
@@ -142,6 +150,7 @@ export const PRESETS: { id: string; cids: number[] }[] = [
   { id: "stall", cids: [0x1201, 0x1209, 0x1103, 0x1308, 0x130a, 0x120d] },
   { id: "13xx", cids: CIDS_13 },
   { id: "14xx", cids: CIDS_14 },
+  { id: "15xx", cids: CIDS_15 },
 ];
 
 
@@ -150,11 +159,11 @@ export function hexCid(c: number): string {
 }
 export const hexBytes = (d: number[]) => d.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
 
-/// Data length of a CID on the FX35 ECM (2026-12-04): 11xx and 14xx one byte, 12xx and 13xx two.
+/// Data length of a CID on the FX35 ECM (2026-12-04/05): 11xx and 14xx one byte, 12xx, 13xx and 15xx two.
 /// An answer of another length is shown as invalid.
 export function expectedLength(cid: number): number {
   const hi = cid >> 8;
-  return hi === 0x12 || hi === 0x13 ? 2 : 1;
+  return hi === 0x12 || hi === 0x13 || hi === 0x15 ? 2 : 1;
 }
 
 /// The value as a number for the stall table and file, or null.

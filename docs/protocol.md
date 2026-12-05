@@ -420,6 +420,13 @@ never been asked `22 15 00 04 01` (the C-7 refusals were the short form). C-11 a
 chain is followed only within `15xx`. A valid bitmap would be a new lead, a zero bitmap or a refusal
 closes the question for this ECM. Nothing is added to C-10 for `15xx` before that.
 
+**Answered 2026-12-05.** `1500` → `7F C0 00 00`: `1502`–`150A`, nine CIDs, last bit 0 (no `1520`).
+Each answered `62` with two bytes, the same three times, engine off, nothing restarted:
+`1502` `01 09`, `1503` `00 FF`, `1504` `10 3F`, `1505` `00 09`, `1506` `00 FF`, `1507` `00 3F`,
+`1508` `01 09`, `1509` `00 3F`, `150A` `00 FF`. The second byte looks like the `13xx` support mask
+(`1504` `10 3F` has the bytes of `130D` with the brake released). Meaning unknown; C-10 reads them
+since 0.21.0 (105 CIDs), shown as bits like `13xx`.
+
 C-10 now also reads the 42 CIDs of `1300` and `1400`. Since 0.16.2 it reads only what the ECM lists:
 the five that answered without being listed (`1107`–`1109`, `1136`, `1137`) are out, 96 in all. An
 answer of the wrong length (11xx and 14xx: 1 byte; 12xx and 13xx: 2) is shown as invalid, a value
@@ -486,6 +493,36 @@ After the request-safety review of 2026-12-04 (`docs/DIARY.md`): a read can rest
   short sweep (`1A 80`…`1A 9F`, `21 00`…`21 FF`, `21 00`…`21 FF 04 01`) and reading what the other
   units list (each three times). The same stop at the first anomaly holds there.
 
+### 11.13 What the other units answered (2026-12-05)
+
+First run of C-12/C-13 on the FX35, engine off, ignition on, car standing in P. All three answered
+from `FC`; reading what they list (research mode, three passes each) restarted nothing.
+
+| Unit | Address | Key bytes | `1A 81` | Bitmaps | Listed CIDs |
+|---|---|---|---|---|---|
+| Transmission (TCM) | `18` | `5D 8F` | `00` `CL101` | `1100` `FF FF FF FF`, `1120` `FF FC 00 30`, `1200` `FE 00 00 01`, `1220` `00 03 FF C0`, `1300` `FF EB 80 01`, `1320` `C0 00 00 00` | 83: `1101`–`111F`, `1121`–`112E`, `113B`, `113C`; `1201`–`1207`, `122F`–`123A`; `1301`–`130B`, `130D`, `130F`–`1311`, `1321`, `1322` |
+| ABS/VDC | `28` | `6D 8F` | `02` `CG100` | `1100` `F8 00 0B 40`, `1200` `C1 BF 00 00`, `1300` `EF CB 60 00` | 33: `1101`–`1105`, `1115`, `1117`, `1118`, `111A`; `1201`, `1202`, `1208`, `1209`, `120B`–`1210`; `1301`–`1303`, `1305`–`130A`, `130D`, `130F`, `1310`, `1312`, `1313` |
+| AWD | `22` | `5D 8F` | `00` `CG100` | `1100` `84 BF 00 00`, `1200` `FF 80 00 00`, `1300` `FC 00 00 00` | 24: `1101`, `1106`, `1109`, `110B`–`1110`; `1201`–`1209`; `1301`–`1306` |
+
+The ECM's own `1A 81` is `1CG071` (six ASCII characters); the units give a first byte (`00`/`02`) and
+five characters. Lengths as on the ECM: `11xx` one byte, `12xx` and `13xx` two; the `13xx` pairs
+look like the ECM's (A = states, B = mask). The first AWD wake-up got no answer (only the cable's
+echo); the next one, two minutes later, did.
+
+Observations, nothing named yet:
+
+- **TCM.** `1111`–`1114` repeat as `1117`–`111A` and `110B`–`110E` as `112B`–`112E`, byte for byte:
+  probably the same items in two Data Monitor screens. `110B` `41`, `110C` `44` (the Navara lead calls
+  `110B`/`110C` ATF temperatures, A − 40 °C: that would be 25/28 °C with the engine just stopped at
+  70 °C coolant; not checked). `1112` `99`, `1113` `94`, `1114` `9C` sit near the ECM's `1103` `92`
+  (BATTERY VOLT candidate, ×0.08 V = 11.7 V): one more voltage lead. `1203`, `1204`, `1206`, `1207`
+  are negative as signed 16-bit (−480…−258), `1202` 403, `1205` 295, `122F`–`123A` zeros.
+- **ABS/VDC.** `1209` was `FF FF` in the first pass and `00 00` in the next two. `1118` `94`.
+- **AWD.** `1106` `5F`, `110B`/`110C` `F8`, `110E` `FE`, `110F` `FF`; `12xx` all zeros at a stand.
+
+Next, each with a written request first: the same lists with the engine running and with the car
+moving (wheel speeds, ATF temperature, AWD current should change), which needs a unit live mode.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read
@@ -539,7 +576,14 @@ RLY b3; `1309` VENT CONT/V b1; `130A` THRTL RELAY b4; `130B` HO2S HTR b0–b3; `
 (catalyst b0, EVAP b2, HO2S b5, HO2S HTR b6 — exactly the four SRT groups of EC-74); `130D` ASCD
 MAIN/CANCEL/RESUME/SET b0–b3, BRAKE SW1 b4, BRAKE SW2 b5; `130E` ASCD and A/T overdrive b0–b5;
 `130F` communication status (names uncertain); `1313` cooling fan b0 (high?) and b2 (low?). `1310`
-and `1313` b1 unknown. Polarity of every bit is to be seen on the car. Older Nissan K-line scanners
+and `1313` b1 unknown. Polarity of every bit is to be seen on the car.
+
+**Seen on the FX35 (2026-12-05, engine off, ignition on, `docs/DIARY.md`): 1 = on.** `1304` b4 HEATER
+FAN SW (fan switched on, stayed 1); `1305` b2 BRAKE SW (1 pressed); `130D` b4 BRAKE SW1 and b5 BRAKE
+SW2 change together and opposite (released b4 = 1, pressed b5 = 1), with `1305` b2; `1302` b2 P/N POSI
+SW (1 in P and N, 0 in R and D). `1302` b0 CLSD THL POS = 1 and `1304` b7 IGNITION SW = 1 fit the same
+polarity. `1303` b6/b7 (HO2S1 MNTR) flicker on their own with the engine off. Headlights, rear
+defogger and the cruise buttons changed nothing with the engine off. Older Nissan K-line scanners
 (TECU) list `2214` as freeze-frame data, separate from the live `2211`/`2212`/`2213`: `14xx` is most
 likely the freeze frame; its layout is unknown. `1421`–`1455` (unlisted) stay unread.
 

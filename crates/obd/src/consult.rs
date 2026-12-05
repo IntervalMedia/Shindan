@@ -570,10 +570,10 @@ fn send<L: Link>(bus: &mut Bus<L>, out: &mut Probe, r: ConsultRequest) -> kline:
 // read again and again with `22 hh ll 04 01`, also with the engine running. Nothing else is sent.
 
 /// CIDs C-10 may read (`docs/protocol.md` §11.8): the ones the FX35 ECM lists itself in its bitmaps
-/// `1100`/`1120`/`1140`/`1160`/`1200`/`1220` and, since C-11, `1300`/`1400`; every one answered `62`
-/// with the engine off (2026-12-04), none is in [`RESTARTS_ECU`]. Since 0.16.2 nothing the ECM does not
+/// `1100`/`1120`/`1140`/`1160`/`1200`/`1220` and, since C-11, `1300`/`1400`, since 0.21.0 `1500`;
+/// every one answered `62` with the engine off (2026-12-04/05), none is in [`RESTARTS_ECU`]. Since 0.16.2 nothing the ECM does not
 /// list itself (`1107`–`1109`, `1136`, `1137` answered but are not listed, and are no longer read).
-pub const LIVE_CIDS: [u16; 96] = [
+pub const LIVE_CIDS: [u16; 105] = [
     0x1101, 0x1102, 0x1103, 0x1106, 0x110A, 0x1110, 0x1111, 0x1114, 0x1115, 0x1117, 0x1118, 0x1119, 0x111A,
     0x111B, 0x1123, 0x1124, 0x1125, 0x1126, 0x112B, 0x112D, 0x112E, 0x1135, 0x1138, 0x1139, 0x1144, 0x1145,
     0x1146, 0x1147, 0x1148, 0x1150, 0x1159, 0x115A, 0x1163, 0x1201, 0x1203, 0x1204, 0x1206, 0x1207, 0x1208,
@@ -581,7 +581,8 @@ pub const LIVE_CIDS: [u16; 96] = [
     0x122A, 0x122B, 0x1302, 0x1303, 0x1304, 0x1305, 0x1307, 0x1308, 0x1309, 0x130A, 0x130B, 0x130C, 0x130D,
     0x130E, 0x130F, 0x1310, 0x1313, 0x1401, 0x1402, 0x1403, 0x1404, 0x1405, 0x1406, 0x1407, 0x1408, 0x1409,
     0x140A, 0x140B, 0x140C, 0x140D, 0x1410, 0x1411, 0x1412, 0x1413, 0x1414, 0x1415, 0x1416, 0x1417, 0x1418,
-    0x1419, 0x141A, 0x141B, 0x141C, 0x141D,
+    0x1419, 0x141A, 0x141B, 0x141C, 0x141D, 0x1502, 0x1503, 0x1504, 0x1505, 0x1506, 0x1507, 0x1508, 0x1509,
+    0x150A,
 ];
 
 /// An open Consult II session for live data.
@@ -739,7 +740,7 @@ mod tests {
 
     #[test]
     fn live_cids_are_only_what_the_ecm_lists() {
-        assert_eq!(LIVE_CIDS.len(), 96);
+        assert_eq!(LIVE_CIDS.len(), 105);
         for c in [0x1107, 0x1108, 0x1109, 0x1136, 0x1137] {
             assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
         }
@@ -751,6 +752,16 @@ mod tests {
             assert!(LIVE_CIDS.contains(&c), "{c:04X}");
         }
         for c in [0x1301, 0x1306, 0x1311, 0x140E, 0x140F, 0x1420] {
+            assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+    }
+
+    #[test]
+    fn live_cids_include_the_1500_list_and_nothing_past_it() {
+        for c in 0x1502..=0x150A {
+            assert!(LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+        for c in [0x1500, 0x1501, 0x150B, 0x1520, 0x1600] {
             assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
         }
     }
