@@ -415,9 +415,13 @@ const ru = {
     unit: "Блок:",
     unitName: { ecm: "двигатель", tcm: "коробка передач", awd: "полный привод" },
     unitHint:
-      "Исследовательский режим. Машина стоит на P, на ручнике; двигатель может работать. Читаются только номера, которые блок сам перечислил; что они значат, пока неизвестно, поэтому показаны байты и биты. При первом же неправильном ответе чтение остановится и связь закроется. Лампы на щитке могут загореться: после выключения и включения зажигания они гаснут.",
+      "Исследовательский режим. Машина стоит на P, на ручнике; двигатель может работать. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников — это кандидаты, на FX35 они не сверены; остальные показаны байтами и битами. При первом же неправильном ответе чтение остановится и связь закроется. Лампы на щитке могут загореться: после выключения и включения зажигания они гаснут.",
     presetName: {
       all: "все",
+      tcmTemp: "ATF и напряжение",
+      tcmSpeed: "обороты и передача",
+      tcmSol: "соленоиды",
+      tcmLever: "селектор и режимы",
       main: "основные",
       idle: "холостой ход",
       pedal: "педаль и дроссель",
@@ -436,6 +440,10 @@ const ru = {
       "13xx": "Выключатели и состояния.",
       "14xx": "Вероятный стоп-кадр.",
       "15xx": "Устроены как выключатели 13xx, смысл пока неизвестен.",
+      tcmTemp: "Температуры ATF, напряжения их датчиков, питание; 112B–112E — те же байты, что 110B–110E.",
+      tcmSpeed: "Скорость, обороты турбины, выходного вала, двигателя, проскальзывание, передаточное число, передача.",
+      tcmSol: "Токи соленоидов: заданные и измеренные.",
+      tcmLever: "Ручной режим, тормоз, индикаторы P/R/N/D, реле стартера, передача и режим.",
     } as Record<string, string>,
     stall: {
       title: "Двигатель заглох",
@@ -1028,9 +1036,13 @@ const en: Dict = {
     unit: "ECU:",
     unitName: { ecm: "engine", tcm: "transmission", awd: "AWD" },
     unitHint:
-      "Research mode. The car stands in P with the parking brake on; the engine may run. Only the numbers the ECU lists itself are read; what they mean is not known yet, so they are shown as bytes and bits. At the first invalid answer reading stops and the connection closes. Warning lamps may light; they go out after switching the ignition off and on.",
+      "Research mode. The car stands in P with the parking brake on; the engine may run. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources: candidates, not checked on an FX35; the rest are shown as bytes and bits. At the first invalid answer reading stops and the connection closes. Warning lamps may light; they go out after switching the ignition off and on.",
     presetName: {
       all: "all",
+      tcmTemp: "ATF and voltage",
+      tcmSpeed: "speeds and gear",
+      tcmSol: "solenoids",
+      tcmLever: "selector and modes",
       main: "main",
       idle: "idle",
       pedal: "pedal and throttle",
@@ -1049,6 +1061,10 @@ const en: Dict = {
       "13xx": "Switches and states.",
       "14xx": "Most likely the freeze frame.",
       "15xx": "Laid out like the 13xx switches; meaning not known yet.",
+      tcmTemp: "ATF temperatures, their sensor voltages, supply; 112B–112E carry the same bytes as 110B–110E.",
+      tcmSpeed: "Vehicle speed, turbine, output and engine speed, converter slip, gear ratio, gear.",
+      tcmSol: "Solenoid currents: commanded and measured.",
+      tcmLever: "Manual mode, brake, P/R/N/D indicators, starter relay, gear and mode.",
     },
     stall: {
       title: "The engine stalled",

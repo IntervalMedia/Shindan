@@ -546,6 +546,62 @@ Not in C-14: the ABS/VDC (BRC-40: diagnosis may suspend ABS control; waits for i
 car moving (the standing check is made once, at the start: driving off during the run is not
 detected, the interface says to stand in P), fault codes, `AC`, anything outside the lists.
 
+### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
+
+Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).
+
+**Sources.** The public TECU III archive (N3LINE, v3.7.0.41, database 3.7.0.40) holds plain
+definition files for the Nissan A/T ECU (address `18`) and ABS ECU (`28`), tester `FC`, 10400 baud,
+`22 hh ll 04 01`: the same form and addresses as this car; generic, no calibration named. Its AWD
+profile is Consult I (registers, 9600 baud) and does not apply. AWD `1110` from a Murano Z50 logger
+(CVTz50). Data Monitor names: AT-113…115, BRC-44…46, TF-42/45. A Navara D40 owner report agrees on
+`1103`, `1104`, `1106`, `1108`, `110B`, `110C`.
+
+**TCM** (A = the byte, 1 byte unless stated): `1101` VHCL/S SE·A/T, `1102` VHCL/S SE·MTR, A km/h;
+`1103` OUTPUT REV, `1104` TURBINE REV, `1105` F SUN GW REV, `1106` F CARR GR REV, `1107` ENGINE
+SPEED, A × 32 rpm; `1108` TC SLIP SPEED A × 2 (sign unknown); `1109` ACCELE POSI A × 62/255, `110A`
+THROTTLE POSI A × 0.5 (relation to the manual's x/8 unknown); `110B`/`110C` ATF TEMP 1/2 A − 40 °C;
+`110D`/`110E` ATF TEMP SE 1/2 A × 0.02 V; `110F` battery A × 0.08 V; `1110`–`1115` commanded currents
+(TCC, line pressure, I/C, FR/B, D/C, HLR/C) and `1116`–`111B` the same measured, A × 0.65/128 A;
+`111C` GEAR RATIO A × 0.125; `111D`–`111F`, `1121`–`1123` calibration IDs; `1124` TRGT GR RATIO
+A × 4/256; `113C` VEHICLE SPEED A km/h. Bits: `1302` ATF pressure switches 1–6 (b3 = switch 4, not
+in the FX35 manual); `1303` manual mode b0, non-manual b1, up b2, down b3; `1304` ASCD cruise b0, OD
+cut b1, power shift b2, brake b3, hold b4, OD continue b5, 1st position b6; `1305` TCS b0–b2, ACC b3,
+b4, ABS b5; `1307` position indicators P b0, R b1, N b2, D b3, 4 b4, 3 b5, 2 b6, 1 b7; `1309` on/off
+solenoid b0, starter relay b1, back-up lamp b2, starter relay monitor b5, on/off solenoid monitor b7.
+Numbers, not bits: `130B` GEAR A + 1, `130D` NEXT GR POSI, `130F` SHIFT MODE, `1310` MANU GR POSI.
+`130A` SLCTLVR POSI does not fit the bytes seen (`84 FF`): left as bits. No source for `1125`–`112A`,
+`112B`–`112E` (the bytes of `110B`–`110E`), `113B`, all `12xx`, `1301`, `1306`, `1308`, `1311`,
+`1321`, `1322`.
+
+**ABS** (no live data yet): `1101` adjustment complete b7; `1102`–`1105` wheel speeds FL, FR, RL, RR,
+A km/h; `1115` accelerator A × 0.5 %; `1117` side G S8 × 0.19 m/s²; `1118` battery A × 0.078 V; `111A`
+decel G A × 0.01 − 1.28 g; `1201` U16 × 6.25 and `1202` U16 × 3.125 rpm (engine speed, two
+variants); `1208` steering angle S16 × 0.1°; `1209` pressure sensor S16 (scale uncertain); `120B`
+vehicle speed output U16; `120C`–`120F` wheel rpm FR, FL, RR, RL, U16 × 1365/32768; `1210` yaw rate
+S16 × 0.2715 °/s; bits `1301`/`1302` valves, `1303` lamps and relays (b7 named twice in the source),
+`1305` torque requests, `1306` EBD/ABS/TCS/VDC active and fail, `1307` gear (A & 7) + 1, `1308` N b0,
+P b1, decel G b2/b3, reverse b6, `1309` cranking b7, `130D` fluid level b1, parking brake b2, `130F`
+selector one-hot (01 P, 02 R, 04 N, 08 D, 10 4, 20 3, 40 2, 80 1), `1310` 4WD mode (A & 0C), `1312`
+CV1/CV2/SV1/SV2, `1313` 2WD/4WD b2.
+
+**AWD:** `1110` ETS SOLENOID A × 0.02 A. Nothing else.
+
+**Against the bytes of 2026-12-05 (engine off, P).** Supply: TCM `110F` 11.60 V, ABS `1118` 11.54 V,
+ECM `1103` (×0.08) 11.68 V: three ECUs agree, a voltmeter will settle the scale. ATF 25/28 °C, sensor
+voltages 2.46/2.14 V. Commanded and measured currents equal in pairs (0.52, 0.78, 0.75, 0.79 A; TCC
+and HLR/C 0.015 A): explains the repeated `1111`–`1114` = `1117`–`111A`. TCM `1307` b0 (P) set,
+`1303` b1 (non-manual) set, `1309` b1 (starter relay) set in P. ABS `1308` b1 (P) set, `111A` 0 g,
+`1313` b2 = 4WD. None of this has been seen to change yet.
+
+**Fault codes of these ECUs** (not implemented). The request each unit answers for its own codes is
+not known: ISO 14230 offers `13`, `17`, `18` with manufacturer-specific parameters, and a captured
+Nissan engine ECU answered `A3` with `E3`, count, 3-byte records (code + an unknown byte). Nothing
+is tried blind. Service `14` (clear) and OBD `04` stay outside every allow-list. Code lists: TCM
+AT-5…6, AT-110…113 (33 codes, `P1710` is the TCM's own ATF temperature code, `P0710` on the engine
+side), ABS BRC-41…43 (42 codes), AWD TF-44 (five labels; the 2004 manual numbers them `C1201`,
+`C1203`, `C1204`, `C1205`, `U1000`). A capture of a dealer tool reading them would settle it.
+
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
 What public sources say about CIDs, collected before the first C-9 run, so a report can be read

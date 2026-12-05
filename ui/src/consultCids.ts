@@ -175,28 +175,101 @@ export function decoded(info: CidInfo, data: number[]): number | null {
 
 /// C-14 (research mode): live data from the transmission and AWD ECUs, exactly the CIDs each listed
 /// on the FX35 (2026-12-05, docs/protocol.md §11.13); the same lists as `consult::TCM_LIVE_CIDS` and
-/// `AWD_LIVE_CIDS`. Nothing is named yet: 11xx/12xx as bytes, 13xx as bits.
+/// `AWD_LIVE_CIDS`. Names and formulas are candidates from a public scanner's definitions for the
+/// Nissan A/T ECU at address 18 and a Murano Z50 logger for the AWD ECU (§11.15), Data Monitor
+/// names from AT-113…115 and TF-45; none is checked on this car yet. The rest: bytes and bits.
 export type Unit = "ecm" | "tcm" | "awd";
-const unitCid = (cid: number): CidInfo =>
+const unitRaw = (cid: number): CidInfo =>
   cid >> 8 === 0x13
     ? { cid, name: hexCid(cid), unit: "", status: "raw", switches: {} }
     : { cid, name: hexCid(cid), unit: "", status: "raw", hex: true };
+const cand = (cid: number, name: string, unit: string, decode: (d: number[]) => number, digits = 0, ref = "AT-113…115"): CidInfo => ({
+  cid,
+  name,
+  unit,
+  status: "candidate",
+  decode,
+  digits,
+  ref,
+});
+const rpm32 = (d: number[]) => a(d) * 32;
+const amps = (d: number[]) => (a(d) * 0.65) / 128;
+const TCM_NAMED: CidInfo[] = [
+  cand(0x1101, "VHCL/S SE·A/T", "km/h", a),
+  cand(0x1102, "VHCL/S SE·MTR", "km/h", a),
+  cand(0x1103, "OUTPUT REV", "rpm", rpm32),
+  cand(0x1104, "TURBINE REV", "rpm", rpm32),
+  cand(0x1105, "F SUN GW REV", "rpm", rpm32),
+  cand(0x1106, "F CARR GR REV", "rpm", rpm32),
+  cand(0x1107, "ENGINE SPEED", "rpm", rpm32),
+  cand(0x1108, "TC SLIP SPEED", "rpm", (d) => a(d) * 2),
+  cand(0x1109, "ACCELE POSI", "", (d) => (a(d) * 62) / 255, 1),
+  cand(0x110a, "THROTTLE POSI", "", (d) => a(d) * 0.5, 1),
+  cand(0x110b, "ATF TEMP 1", "°C", (d) => a(d) - 40),
+  cand(0x110c, "ATF TEMP 2", "°C", (d) => a(d) - 40),
+  cand(0x110d, "ATF TEMP SE 1", "V", (d) => a(d) * 0.02, 2, "AT-107…109"),
+  cand(0x110e, "ATF TEMP SE 2", "V", (d) => a(d) * 0.02, 2, "AT-107…109"),
+  cand(0x110f, "BATTERY VOLT", "V", (d) => a(d) * 0.08, 2),
+  cand(0x1110, "TCC SOLENOID", "A", amps, 3),
+  cand(0x1111, "LINE PRES SOL", "A", amps, 3),
+  cand(0x1112, "I/C SOLENOID", "A", amps, 3),
+  cand(0x1113, "FR/B SOLENOID", "A", amps, 3),
+  cand(0x1114, "D/C SOLENOID", "A", amps, 3),
+  cand(0x1115, "HLR/C SOL", "A", amps, 3),
+  cand(0x1116, "TCC SOL MON", "A", amps, 3),
+  cand(0x1117, "L/P SOL MON", "A", amps, 3),
+  cand(0x1118, "I/C SOL MON", "A", amps, 3),
+  cand(0x1119, "FR/B SOL MON", "A", amps, 3),
+  cand(0x111a, "D/C SOL MON", "A", amps, 3),
+  cand(0x111b, "HLR/C SOL MON", "A", amps, 3),
+  cand(0x111c, "GEAR RATIO", "", (d) => a(d) * 0.125, 2),
+  { cid: 0x111d, name: "C/V CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  { cid: 0x111e, name: "C/V CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  { cid: 0x111f, name: "C/V CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  { cid: 0x1121, name: "UNIT CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  { cid: 0x1122, name: "UNIT CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  { cid: 0x1123, name: "UNIT CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
+  cand(0x1124, "TRGT GR RATIO", "", (d) => (a(d) * 4) / 256, 2),
+  cand(0x113c, "VEHICLE SPEED", "km/h", a),
+  sw(0x1302, "ATF pressure switches", { 0: "ATF PRES SW 1", 1: "ATF PRES SW 2", 2: "ATF PRES SW 3", 3: "ATF PRES SW 4?", 4: "ATF PRES SW 5", 5: "ATF PRES SW 6" }, "AT-113…115"),
+  sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115"),
+  sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115"),
+  sw(0x1305, "TCS, ACC signals", { 0: "TCS SIGNAL 2", 1: "TCS SIGNAL 1", 2: "TCS GR/P KEEP", 3: "ACC SIGNAL?", 4: "ACC OD CUT?", 5: "ABS SIGNAL" }, "AT-113…115"),
+  sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115"),
+  sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115"),
+  { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "AT-113…115" },
+  cand(0x130b, "GEAR", "", (d) => a(d) + 1),
+  cand(0x130d, "NEXT GR POSI", "", a),
+  cand(0x130f, "SHIFT MODE", "", a),
+  cand(0x1310, "MANU GR POSI", "", a),
+];
+const AWD_NAMED: CidInfo[] = [cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45")];
 const TCM_CIDS = [
   ...range(0x1101, 0x111f), ...range(0x1121, 0x112e), 0x113b, 0x113c, ...range(0x1201, 0x1207), ...range(0x122f, 0x123a),
   ...range(0x1301, 0x130b), 0x130d, ...range(0x130f, 0x1311), 0x1321, 0x1322,
 ];
 const AWD_CIDS = [0x1101, 0x1106, 0x1109, ...range(0x110b, 0x1110), ...range(0x1201, 0x1209), ...range(0x1301, 0x1306)];
+const withNames = (cids: number[], named: CidInfo[]) => cids.map((c) => named.find((n) => n.cid === c) ?? unitRaw(c));
 export const UNIT_CIDS: Record<Unit, CidInfo[]> = {
   ecm: LIVE_CIDS,
-  tcm: TCM_CIDS.map(unitCid),
-  awd: AWD_CIDS.map(unitCid),
+  tcm: withNames(TCM_CIDS, TCM_NAMED),
+  awd: withNames(AWD_CIDS, AWD_NAMED),
 };
-/// Sets for the other units: everything, or one page at a time (faster updates).
+/// Sets for the other units: everything, a few groups, or one page at a time (faster updates).
 export function unitPresets(u: Exclude<Unit, "ecm">): { id: string; cids: number[] }[] {
   const all = UNIT_CIDS[u].map((c) => c.cid);
+  const groups =
+    u === "tcm"
+      ? [
+          { id: "tcmTemp", cids: [0x110b, 0x110c, 0x110d, 0x110e, 0x110f, 0x112b, 0x112c, 0x112d, 0x112e] },
+          { id: "tcmSpeed", cids: [0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1106, 0x1107, 0x1108, 0x111c, 0x1124, 0x113c, 0x130b] },
+          { id: "tcmSol", cids: range(0x1110, 0x111b) },
+          { id: "tcmLever", cids: [0x1303, 0x1304, 0x1307, 0x1309, 0x130a, 0x130b, 0x130d, 0x130f, 0x1310] },
+        ]
+      : [];
   return [
     { id: "all", cids: all },
+    ...groups,
     ...[0x11, 0x12, 0x13].map((p) => ({ id: `${p.toString(16)}xx`, cids: all.filter((c) => c >> 8 === p) })),
   ];
 }
-

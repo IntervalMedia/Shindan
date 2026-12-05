@@ -47,7 +47,7 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
   const [unit, setUnit] = useState<Unit>("ecm");
   const [selections, setSelections] = useState<Record<Unit, number[]>>(() => ({
     ecm: loadSelection(),
-    tcm: UNIT_CIDS.tcm.filter((c) => c.cid >> 8 === 0x11).map((c) => c.cid),
+    tcm: unitPresets("tcm").find((p) => p.id === "tcmTemp")?.cids ?? [],
     awd: UNIT_CIDS.awd.map((c) => c.cid),
   }));
   const selected = selections[unit];
