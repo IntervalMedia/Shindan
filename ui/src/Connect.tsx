@@ -72,7 +72,6 @@ export function Connect({ t, busy, progress, mode, onMode, onConnect }: Props) {
               <input type="radio" name="mode" checked={mode === m} onChange={() => onMode(m)} disabled={busy} />
               <span className="mode-name">
                 {t.modes[m]}
-                {m === "consult" && <span className="tag warn">{t.modes.dev}</span>}
               </span>
               <span className="mode-desc">{t.modes[`${m}Hint`]}</span>
             </label>

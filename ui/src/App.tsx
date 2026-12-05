@@ -431,7 +431,6 @@ export function App() {
                 <dt>{t.modes.title}</dt>
                 <dd>
                   {t.modes[mode]}
-                  {mode === "consult" && <span className="tag warn">{t.modes.dev}</span>}
                 </dd>
                 <dt>{t.connected.protocol}</dt>
                 <dd>

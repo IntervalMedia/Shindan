@@ -6,13 +6,11 @@
 
 A free diagnostic program for **Nissan and Infiniti 2002–2008** through the OBD-II socket and a cheap
 K-line USB cable. It reads fault codes and the freeze frame, monitor readiness, shows live data with
-charts and records drives. Reference car: **Infiniti FX35 S50 2003 (VQ35DE)**.
+charts and records drives, and over Nissan Consult II it reads what OBD-II does not have: engine,
+transmission and AWD ECU data. Reference car: **Infiniti FX35 S50 2003 (VQ35DE)**.
 
 The program **reads** and never switches anything on in the car. The one thing it can change is
 clearing the codes, only when you tell it to and after a confirmation.
-
-> The main mode is standard OBD-II. A separate "Nissan Consult II" mode marked "experimental"
-> reads engine ECU data over the Nissan protocol; some formulas are still being checked.
 
 ![Codes](docs/images/codes-en.png)
 
@@ -69,6 +67,23 @@ should work the same way, since the protocols are standard; if you try one, plea
   folder, not for good). If the link drops, the program restores it by itself for up to a minute
   and the recording goes on.
 - **Русский, English, 日本語.**
+
+### Nissan Consult II
+
+A separate mode: "Switch to Consult II" after connecting. Read only as well.
+
+- **Engine ECU live data:** all 105 values the ECU lists itself: injection and mixture ratios per
+  bank, sensor voltages, timing, pedal and throttle, relays, switches (brake, P/N, A/C, fans) and
+  more. Ready sets: idle, pedal, O2 sensors, VVT, load. What has been checked on an FX35 against OBD
+  and the manual has no mark; the rest is marked "candidate" or "bytes".
+- **Stalls:** if the engine stalls while reading, the program keeps 30 seconds before and after and
+  shows what changed before it stopped.
+- **Discovery:** which values the ECU supports, for any Nissan of these years, engine off.
+- **Research mode** (switched on by hand): transmission live data (ATF temperatures, turbine speed,
+  solenoid currents, selector position) and AWD, standing or driving.
+- Consult live data starts on the ECU it has been checked on (FX35 2003, ECU 1CG071). On other cars
+  discovery works; its report can go with an
+  [issue](https://github.com/ivan-zhuravlev/Shindan/issues).
 
 ![Live data](docs/images/live-en.png)
 
