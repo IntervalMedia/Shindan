@@ -75,7 +75,6 @@ const ru = {
     "engine-running": "Номера параметров читаются только при заглушенном двигателе: зажигание включено, мотор не работает.",
     "cid-range": "Этого номера параметра нет в списке",
     "not-standing": "Только когда машина стоит, двигатель заглушен, зажигание включено.",
-    "not-standing-live": "Только когда машина стоит (0 км/ч по OBD). Двигатель может работать.",
     "consult-abort": "Блок не дал правильного ответа — возможно, перезагрузился. Чтение остановлено, больше ничего не отправлено, связь закрыта. Прежде чем подключаться снова, выключите зажигание на 10 с.",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
@@ -401,7 +400,7 @@ const ru = {
   },
   consultLive: {
     title: "Consult II: живые данные",
-    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает; ✓ — бит проверен на FX35. 14xx, скорее всего, стоп-кадр, показан битами. 15xx устроены как 13xx, смысл пока неизвестен. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
+    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает; «?» — бит ещё не проверен на FX35. 14xx, скорее всего, стоп-кадр, показан битами. 15xx устроены как 13xx, смысл пока неизвестен. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
     start: "Старт",
     stop: "Стоп",
     stopping: "останавливаю…",
@@ -415,7 +414,7 @@ const ru = {
     unit: "Блок:",
     unitName: { ecm: "двигатель", tcm: "коробка передач", awd: "полный привод" },
     unitHint:
-      "Исследовательский режим. Машина стоит на P, на ручнике; двигатель может работать. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников — это кандидаты, на FX35 они не сверены; остальные показаны байтами и битами. При первом же неправильном ответе чтение остановится и связь закроется. Лампы на щитке могут загореться: после выключения и включения зажигания они гаснут.",
+      "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. При первом же неправильном ответе чтение остановится и связь закроется — на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
     presetName: {
       all: "все",
       tcmTemp: "ATF и напряжение",
@@ -457,7 +456,7 @@ const ru = {
       note: "Это порядок наблюдений, а не причина. Каждый параметр обновляется 2–3 раза в секунду, короткое событие может попасть между двумя чтениями; реле — это команды блока, а не измеренный ток.",
     },
     speedHint: "Чем меньше параметров, тем чаще обновляется каждый: блок отвечает примерно на 7 запросов в секунду.",
-    note: "«Сверено» — значение совпало с OBD или руководством на FX35. «Кандидат» — формула с других Nissan, не сверена. «Байты» — смысл неизвестен, данные показаны как есть.",
+    note: "Без пометки — значение сверено на FX35 с OBD или руководством, а у выключателей бит видели переключающимся вместе с действием. «Кандидат» — название и формула из открытых источников, не сверены. «Байты» — смысл неизвестен, данные показаны как есть. «?» у бита — бит ещё не проверен.",
   },
   consult: {
     title: "Consult II: разведка",
@@ -697,7 +696,6 @@ const en: Dict = {
     "engine-running": "Parameter numbers are read only with the engine stopped: ignition on, engine off.",
     "cid-range": "This parameter number is not on the list",
     "not-standing": "Only with the car standing, engine off, ignition on.",
-    "not-standing-live": "Only with the car standing (0 km/h by OBD). The engine may run.",
     "consult-abort": "The ECU gave no valid answer; it may have restarted. Reading stopped, nothing more was sent, the connection is closed. Switch the ignition off for 10 s before connecting again.",
     internal: "Internal error",
   },
@@ -1022,7 +1020,7 @@ const en: Dict = {
   },
   consultLive: {
     title: "Consult II: live data",
-    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports; ✓ marks a bit checked on an FX35. 14xx is most likely the freeze frame, shown as bits. 15xx are laid out like 13xx; their meaning is not known yet. While reading, OBD is off; it comes back by itself after Stop.",
+    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports; \"?\" marks a bit not yet checked on an FX35. 14xx is most likely the freeze frame, shown as bits. 15xx are laid out like 13xx; their meaning is not known yet. While reading, OBD is off; it comes back by itself after Stop.",
     start: "Start",
     stop: "Stop",
     stopping: "stopping…",
@@ -1036,7 +1034,7 @@ const en: Dict = {
     unit: "ECU:",
     unitName: { ecm: "engine", tcm: "transmission", awd: "AWD" },
     unitHint:
-      "Research mode. The car stands in P with the parking brake on; the engine may run. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources: candidates, not checked on an FX35; the rest are shown as bytes and bits. At the first invalid answer reading stops and the connection closes. Warning lamps may light; they go out after switching the ignition off and on.",
+      "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. At the first invalid answer reading stops and the connection closes; the car is not affected. If a warning lamp lights, stop reading.",
     presetName: {
       all: "all",
       tcmTemp: "ATF and voltage",
@@ -1078,7 +1076,7 @@ const en: Dict = {
       note: "An order of observations, not a cause. Each value updates 2–3 times a second, so a short event can fall between two reads; relays are ECU commands, not measured current.",
     },
     speedHint: "The fewer parameters, the more often each updates: the ECU answers about 7 requests a second.",
-    note: "\"Checked\": the value matched OBD or the manual on an FX35. \"Candidate\": a formula from other Nissans, not checked. \"Bytes\": meaning unknown, data shown as is.",
+    note: "No mark: checked on an FX35 against OBD or the manual; for switches, the bit was seen to change with the action. \"Candidate\": name and formula from public sources, not checked. \"Bytes\": meaning unknown, data shown as is. \"?\" on a bit: not checked yet.",
   },
   consult: {
     title: "Consult II: probe",

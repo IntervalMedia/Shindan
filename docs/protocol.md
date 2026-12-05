@@ -546,6 +546,22 @@ Not in C-14: the ABS/VDC (BRC-40: diagnosis may suspend ABS control; waits for i
 car moving (the standing check is made once, at the start: driving off during the run is not
 detected, the interface says to stand in P), fault codes, `AC`, anything outside the lists.
 
+### 11.16 C-15: C-14 while driving
+
+**Approved 2026-12-05, since 0.25.0.** C-14 without the standing check: the TCM and AWD ECU may be
+read with the car moving. Nothing else changes: research mode only, the same lists, ID check,
+allow-list and stop at the first silence or invalid answer (the connection then closes; the car is
+not affected, the ECU keeps working on its own).
+
+Why only these two: the factory manuals and the research of 2026-12-05 report no TCM or AWD function
+held back while a tester reads them (AT-110 describes self-diagnosis running live with the screen
+open). The ABS is different: BRC-40 says its lamps light during communication, and another Nissan
+manual (Almera 2003, BR-110) says ABS/TCS/ESP control is suspended in data monitor mode. So the ABS
+has no live list and none is planned for driving.
+
+Operating rule, in the interface: a passenger holds the laptop, the driver does not look at the
+screen; if a warning lamp lights, stop reading.
+
 ### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
 
 Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).

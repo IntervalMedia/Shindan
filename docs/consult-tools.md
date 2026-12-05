@@ -17,13 +17,16 @@ second). Ready sets in the parameter list, each only from the CIDs the ECM lists
 | Valve timing | `1135 1138 1201 1117` | phase against solenoid duty |
 | Load and fan | `1201 1101 1302 1307 1313 1223 1103` | A/C, electrical loads, cooling fan, supply voltage |
 | Stall | `1201 1209 1103 1308 130A 120D` | the stall watch below |
-| 13xx | `1302`–`1305`, `1307`–`1310`, `1313` | switches and states, as bits; ✓ = bit seen change on the FX35 |
+| 13xx | `1302`–`1305`, `1307`–`1310`, `1313` | switches and states, as bits; "?" = bit not yet seen to change on the FX35 |
 | 14xx | `1401`–`140D`, `1410`–`141D` | probably the freeze frame, as bytes |
 | 15xx | `1502`–`150A` | laid out like 13xx, meaning unknown (since 0.21.0) |
 
 In research mode (since 0.22.0) the same view reads the transmission or AWD ECU instead (C-14,
-`docs/protocol.md` §11.14): car standing in P, engine may run, only the CIDs each unit lists; sets
-"all", "11xx", "12xx", "13xx". Values are bytes and bits, with the decimal under each byte value.
+`docs/protocol.md` §11.14), since 0.25.0 also while driving (C-15, §11.16), only the CIDs each unit
+lists. Unnamed values are bytes and bits, with the decimal under each byte value.
+
+Marks (since 0.25.0): a value checked on the FX35 has none; "candidate" and "bytes" mark the rest,
+and "?" a switch bit not yet seen to change.
 
 ## Stall watch
 

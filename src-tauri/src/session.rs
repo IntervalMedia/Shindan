@@ -615,7 +615,7 @@ pub async fn consult_live_start(
     record: bool,
     unit: Option<String>,
 ) -> CmdResult<Option<String>> {
-    // C-14: the transmission and AWD ECUs (research mode in the interface), car standing.
+    // C-14/C-15: the transmission and AWD ECUs (research mode in the interface), standing or driving.
     let ecu = match unit.as_deref() {
         None => consult::ECM,
         Some("tcm") => consult::TCM,
@@ -679,19 +679,8 @@ fn run_consult_live<L: Link>(
     record: bool,
     reply: Sender<CmdResult<Option<String>>>,
 ) -> bool {
-    // C-14: the other units only with the car standing (one OBD byte, 0 km/h); the engine may run.
-    if ecu != consult::ECM {
-        let e = match vehicle_speed(client, ctx) {
-            Some(0) => None,
-            Some(v) => Some(ui_error("not-standing-live", format!("{v} km/h"))),
-            None => Some(ui_error("not-standing-live", "no speed from OBD")),
-        };
-        if let Some(e) = e {
-            applog::write(&format!("Consult II {} live data: {}", unit_name(ecu), e.message));
-            let _ = reply.send(Err(e));
-            return false;
-        }
-    }
+    // C-14/C-15: the TCM and AWD ECU standing or driving (docs/protocol.md §11.16); the ABS has no
+    // live list at all.
     let unit = if ecu == consult::ECM {
         String::new()
     } else {

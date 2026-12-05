@@ -201,7 +201,7 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
                 <span className="tile-name" title={c.ref ? `${c.name} — ${c.ref}` : c.name}>
                   {c.name}
                 </span>
-                <span className={`tag ${c.status === "checked" ? "dark" : ""}`}>{C.status[c.status]}</span>
+                {!confirmed(c) && <span className="tag">{C.status[c.status]}</span>}
               </div>
               {c.switches ? (
                 <Switches names={c.switches} seen={c.seen} data={old ? undefined : s?.data} bit={C.bit} />
@@ -255,8 +255,15 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
   );
 }
 
+/// Checked on the FX35: no mark. A switch group counts once every named bit has been seen to change.
+function confirmed(c: CidInfo): boolean {
+  if (c.status === "checked") return true;
+  const named = Object.keys(c.switches ?? {}).map(Number);
+  return named.length > 0 && named.every((n) => c.seen?.includes(n));
+}
+
 /// 13xx: A = states, B = the bits the ECM supports. Only supported bits are shown; before the first
-/// answer, the named ones.
+/// answer, the named ones. A named bit not yet seen on the FX35 carries "?".
 function Switches({ names, seen, data, bit }: { names: Record<number, string>; seen?: number[]; data?: number[]; bit: (n: number) => string }) {
   const [a, b] = data && data.length === 2 ? data : [undefined, undefined];
   const shown = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => (b === undefined ? n in names : (b >> n) & 1));
@@ -267,8 +274,7 @@ function Switches({ names, seen, data, bit }: { names: Record<number, string>; s
         return (
           <li key={n} className={on ? "on" : ""}>
             <i>{on === null ? "·" : on ? "1" : "0"}</i>
-            {names[n] ?? bit(n)}
-            {seen?.includes(n) ? " ✓" : ""}
+            {n in names ? (seen?.includes(n) ? names[n] : `${names[n].replace(/\?$/, "")}?`) : bit(n)}
           </li>
         );
       })}
