@@ -172,3 +172,31 @@ export function decoded(info: CidInfo, data: number[]): number | null {
   const v = info.decode(data);
   return Number.isFinite(v) ? v : null;
 }
+
+/// C-14 (research mode): live data from the transmission and AWD ECUs, exactly the CIDs each listed
+/// on the FX35 (2026-12-05, docs/protocol.md §11.13); the same lists as `consult::TCM_LIVE_CIDS` and
+/// `AWD_LIVE_CIDS`. Nothing is named yet: 11xx/12xx as bytes, 13xx as bits.
+export type Unit = "ecm" | "tcm" | "awd";
+const unitCid = (cid: number): CidInfo =>
+  cid >> 8 === 0x13
+    ? { cid, name: hexCid(cid), unit: "", status: "raw", switches: {} }
+    : { cid, name: hexCid(cid), unit: "", status: "raw", hex: true };
+const TCM_CIDS = [
+  ...range(0x1101, 0x111f), ...range(0x1121, 0x112e), 0x113b, 0x113c, ...range(0x1201, 0x1207), ...range(0x122f, 0x123a),
+  ...range(0x1301, 0x130b), 0x130d, ...range(0x130f, 0x1311), 0x1321, 0x1322,
+];
+const AWD_CIDS = [0x1101, 0x1106, 0x1109, ...range(0x110b, 0x1110), ...range(0x1201, 0x1209), ...range(0x1301, 0x1306)];
+export const UNIT_CIDS: Record<Unit, CidInfo[]> = {
+  ecm: LIVE_CIDS,
+  tcm: TCM_CIDS.map(unitCid),
+  awd: AWD_CIDS.map(unitCid),
+};
+/// Sets for the other units: everything, or one page at a time (faster updates).
+export function unitPresets(u: Exclude<Unit, "ecm">): { id: string; cids: number[] }[] {
+  const all = UNIT_CIDS[u].map((c) => c.cid);
+  return [
+    { id: "all", cids: all },
+    ...[0x11, 0x12, 0x13].map((p) => ({ id: `${p.toString(16)}xx`, cids: all.filter((c) => c >> 8 === p) })),
+  ];
+}
+

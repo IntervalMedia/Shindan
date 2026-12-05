@@ -663,7 +663,7 @@ fn consult_live_refuses_an_unverified_ecu() {
     let (mut client, _) =
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
-    assert!(consult::open_live(client.bus_mut(), Wake::Break).is_err());
+    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::ECM).is_err());
     let sent = &client.link_mut().received[before..];
     assert!(!sent.iter().any(|p| p[0] == 0x22), "no data request: {sent:02X?}");
 }
@@ -897,26 +897,72 @@ fn consult_live_reads_only_its_list() {
     let (mut client, _) =
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
-    let live = consult::open_live(client.bus_mut(), Wake::Break)
+    let live = consult::open_live(client.bus_mut(), Wake::Break, consult::ECM)
         .expect("open")
         .expect("session");
     assert_eq!(live.tester, 0xFC);
     for _ in 0..3 {
-        match consult::read_live(client.bus_mut(), 0x1201).expect("read") {
+        match consult::read_live(client.bus_mut(), &live, 0x1201).expect("read") {
             consult::Reply::Positive(d) => assert_eq!(d.len(), 2),
             other => panic!("{other:?}"),
         }
     }
     assert!(
-        consult::read_live(client.bus_mut(), 0x12DF).is_err(),
+        consult::read_live(client.bus_mut(), &live, 0x12DF).is_err(),
         "restarts the ECU"
     );
     assert!(
-        consult::read_live(client.bus_mut(), 0x1300).is_err(),
+        consult::read_live(client.bus_mut(), &live, 0x1300).is_err(),
         "not on the list"
     );
-    consult::close_live(client.bus_mut(), true);
+    consult::close_live(client.bus_mut(), &live, true);
     let sent = &client.link_mut().received[before..];
     assert!(sent.iter().all(|p| consult::is_allowed(p)));
     assert_eq!(sent.last().map(|p| p[..].to_vec()), Some(vec![0x82]));
+}
+
+#[test]
+fn tcm_live_reads_only_the_tcm_list_from_fc() {
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::TCM);
+    c.ecu_id = "CL101".into();
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let live = consult::open_live(client.bus_mut(), Wake::Break, consult::TCM)
+        .expect("open")
+        .expect("session");
+    assert_eq!((live.ecu, live.tester), (consult::TCM, 0xFC));
+    for _ in 0..3 {
+        assert!(matches!(
+            consult::read_live(client.bus_mut(), &live, 0x1101).expect("read"),
+            consult::Reply::Positive(_)
+        ));
+    }
+    for not_listed in [0x1120, 0x1140, 0x1401, 0x1502, 0x1312] {
+        assert!(
+            consult::read_live(client.bus_mut(), &live, not_listed).is_err(),
+            "{not_listed:04X}"
+        );
+    }
+    consult::close_live(client.bus_mut(), &live, true);
+    let sent = &client.link_mut().received[before..];
+    assert!(sent.iter().all(|p| consult::is_allowed_unit(p)), "{sent:02X?}");
+    assert_eq!(sent.last().map(|p| p[..].to_vec()), Some(vec![0x82]));
+}
+
+#[test]
+fn unit_live_refuses_another_id_and_the_abs() {
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::AWD);
+    c.ecu_id = "CL101".into(); // the TCM's ID at the AWD address
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::AWD).is_err());
+    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::ABS).is_err());
+    let sent = &client.link_mut().received[before..];
+    assert!(!sent.iter().any(|p| p[0] == 0x22), "no data request: {sent:02X?}");
 }

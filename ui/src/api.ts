@@ -204,7 +204,8 @@ export interface Backend {
   /// CVN again, patiently (up to 30 s); empty if the ECU still gives none.
   readCvn(): Promise<string[]>;
   /// C-10: Consult II live data for these CIDs (hex); the CSV file name if recording.
-  consultLiveStart(cids: string[], record: boolean): Promise<string | null>;
+  /// `unit`: the transmission or AWD ECU (C-14, research mode); the engine ECU when absent.
+  consultLiveStart(cids: string[], record: boolean, unit?: "tcm" | "awd"): Promise<string | null>;
   consultLiveStop(): Promise<void>;
   onConsultSample(f: (s: { t: number; cid: number; data: number[] }) => void): () => void;
   onConsultLiveEnded(f: (e: { file: string | null; error: UiError | null }) => void): () => void;
@@ -258,7 +259,7 @@ const tauriBackend: Backend = {
   clearCodes: () => invoke("clear_codes"),
   readTests: () => invoke("read_tests"),
   readCvn: () => invoke("read_cvn"),
-  consultLiveStart: (cids, record) => invoke("consult_live_start", { cids, record }),
+  consultLiveStart: (cids, record, unit) => invoke("consult_live_start", { cids, record, unit: unit ?? null }),
   consultLiveStop: () => invoke("consult_live_stop"),
   onConsultSample: (f) => sub("consult-sample", f),
   onConsultLiveEnded: (f) => sub("consult-live-ended", f),

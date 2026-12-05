@@ -75,6 +75,7 @@ const ru = {
     "engine-running": "Номера параметров читаются только при заглушенном двигателе: зажигание включено, мотор не работает.",
     "cid-range": "Этого номера параметра нет в списке",
     "not-standing": "Только когда машина стоит, двигатель заглушен, зажигание включено.",
+    "not-standing-live": "Только когда машина стоит (0 км/ч по OBD). Двигатель может работать.",
     "consult-abort": "Блок не дал правильного ответа — возможно, перезагрузился. Чтение остановлено, больше ничего не отправлено, связь закрыта. Прежде чем подключаться снова, выключите зажигание на 10 с.",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
@@ -411,7 +412,12 @@ const ru = {
     choose: (n: number) => `Параметры (${n})`,
     presets: "Набор:",
     bit: (n: number) => `бит ${n}`,
+    unit: "Блок:",
+    unitName: { ecm: "двигатель", tcm: "коробка передач", awd: "полный привод" },
+    unitHint:
+      "Исследовательский режим. Машина стоит на P, на ручнике; двигатель может работать. Читаются только номера, которые блок сам перечислил; что они значат, пока неизвестно, поэтому показаны байты и биты. При первом же неправильном ответе чтение остановится и связь закроется. Лампы на щитке могут загореться: после выключения и включения зажигания они гаснут.",
     presetName: {
+      all: "все",
       main: "основные",
       idle: "холостой ход",
       pedal: "педаль и дроссель",
@@ -683,6 +689,7 @@ const en: Dict = {
     "engine-running": "Parameter numbers are read only with the engine stopped: ignition on, engine off.",
     "cid-range": "This parameter number is not on the list",
     "not-standing": "Only with the car standing, engine off, ignition on.",
+    "not-standing-live": "Only with the car standing (0 km/h by OBD). The engine may run.",
     "consult-abort": "The ECU gave no valid answer; it may have restarted. Reading stopped, nothing more was sent, the connection is closed. Switch the ignition off for 10 s before connecting again.",
     internal: "Internal error",
   },
@@ -1018,7 +1025,12 @@ const en: Dict = {
     choose: (n) => `Parameters (${n})`,
     presets: "Set:",
     bit: (n) => `bit ${n}`,
+    unit: "ECU:",
+    unitName: { ecm: "engine", tcm: "transmission", awd: "AWD" },
+    unitHint:
+      "Research mode. The car stands in P with the parking brake on; the engine may run. Only the numbers the ECU lists itself are read; what they mean is not known yet, so they are shown as bytes and bits. At the first invalid answer reading stops and the connection closes. Warning lamps may light; they go out after switching the ignition off and on.",
     presetName: {
+      all: "all",
       main: "main",
       idle: "idle",
       pedal: "pedal and throttle",

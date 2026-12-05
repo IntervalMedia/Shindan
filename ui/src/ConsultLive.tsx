@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
-import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, type CidInfo } from "./consultCids";
+import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, UNIT_CIDS, unitPresets, type CidInfo, type Unit } from "./consultCids";
 import { OFFSETS, StallWatch, valueAt, type StallEvent } from "./stall";
 import type { Dict } from "./i18n";
 
 interface Props {
   t: Dict;
+  /// Research mode: the transmission and AWD ECUs can be read too (C-14).
+  research: boolean;
   onError(e: UiError | null): void;
   /// Consult live data runs (the app keeps other commands off meanwhile).
   onRunning(r: boolean): void;
@@ -32,10 +34,28 @@ function value(info: CidInfo, data: number[]): string {
   return Number.isFinite(v) ? v.toFixed(info.decode ? (info.digits ?? 0) : 0) : "—";
 }
 
-export function ConsultLive({ t, onError, onRunning }: Props) {
+/// An unnamed value in decimal, as a lead: one byte as is, two bytes unsigned and, if negative, signed.
+function decimal(d: number[]): string {
+  if (d.length === 1) return `= ${d[0]}`;
+  if (d.length !== 2) return "—";
+  const u = d[0] * 256 + d[1];
+  return u > 0x7fff ? `= ${u} / ${u - 0x10000}` : `= ${u}`;
+}
+
+export function ConsultLive({ t, research, onError, onRunning }: Props) {
   const C = t.consultLive;
-  const [selected, setSelected] = useState<number[]>(loadSelection);
+  const [unit, setUnit] = useState<Unit>("ecm");
+  const [selections, setSelections] = useState<Record<Unit, number[]>>(() => ({
+    ecm: loadSelection(),
+    tcm: UNIT_CIDS.tcm.filter((c) => c.cid >> 8 === 0x11).map((c) => c.cid),
+    awd: UNIT_CIDS.awd.map((c) => c.cid),
+  }));
+  const selected = selections[unit];
+  const list = UNIT_CIDS[unit];
   const [running, setRunning] = useState(false);
+  // Samples count only while this view's own run is on, and the stall watch only for the engine.
+  const runningRef = useRef(false);
+  const unitRef = useRef<Unit>("ecm");
   const [stopping, setStopping] = useState(false);
   const [record, setRecord] = useState(true);
   const [file, setFile] = useState<string | null>(null);
@@ -61,12 +81,14 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
   useEffect(() => {
     const subs = [
       backend.onConsultSample((s) => {
-        watch.current?.add(s);
+        if (!runningRef.current) return;
+        if (unitRef.current === "ecm") watch.current?.add(s);
         latest.current.set(s.cid, { t: s.t, data: s.data, at: performance.now() });
         times.current.push(performance.now());
         if (times.current.length > 50) times.current.shift();
       }),
       backend.onConsultLiveEnded((e) => {
+        runningRef.current = false;
         setRunning(false);
         setStopping(false);
         onRunning(false);
@@ -83,8 +105,14 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     return () => clearInterval(id);
   }, [running]);
 
+  // Out of research mode, back to the engine.
+  useEffect(() => {
+    if (!research && !running && unit !== "ecm") setUnit("ecm");
+  }, [research, running, unit]);
+
   const choose = (next: number[]) => {
-    setSelected(next);
+    setSelections((all) => ({ ...all, [unit]: next }));
+    if (unit !== "ecm") return;
     try {
       localStorage.setItem(SELECT_KEY, JSON.stringify(next));
     } catch {
@@ -101,11 +129,14 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     times.current = [];
     watch.current?.reset();
     try {
-      const order = LIVE_CIDS.filter((c) => selected.includes(c.cid)).map((c) => hexCid(c.cid));
-      setFile(await backend.consultLiveStart(order, record));
+      const order = list.filter((c) => selected.includes(c.cid)).map((c) => hexCid(c.cid));
+      unitRef.current = unit;
+      runningRef.current = true;
+      setFile(await backend.consultLiveStart(order, record, unit === "ecm" ? undefined : unit));
       setRunning(true);
       onRunning(true);
     } catch (e) {
+      runningRef.current = false;
       onError(asUiError(e));
     }
   };
@@ -120,7 +151,8 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
     if (!running || ts.length < 2) return null;
     return ((ts.length - 1) * 1000) / (ts[ts.length - 1] - ts[0]);
   })();
-  const shown = LIVE_CIDS.filter((c) => selected.includes(c.cid));
+  const shown = list.filter((c) => selected.includes(c.cid));
+  const presets = unit === "ecm" ? PRESETS : unitPresets(unit);
   // A value older than three rounds of the list (at least 5 s) is not shown: the ECU stopped
   // answering that number, and an old value would read like a current one.
   const staleMs = Math.max(5000, (3 * shown.length * 1000) / Math.max(rate ?? 7, 1));
@@ -129,7 +161,18 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
   return (
     <div className="panel consult-live">
       <h2>{C.title}</h2>
-      <p className="fine">{C.hint}</p>
+      {research && (
+        <div className="panel-bar">
+          <span className="muted">{C.unit}</span>
+          {(["ecm", "tcm", "awd"] as const).map((u) => (
+            <label key={u} className="check">
+              <input type="radio" name="consult-unit" checked={unit === u} disabled={running} onChange={() => setUnit(u)} />
+              {C.unitName[u]}
+            </label>
+          ))}
+        </div>
+      )}
+      {unit === "ecm" ? <p className="fine">{C.hint}</p> : <p className="warn research-warn">{C.unitHint}</p>}
       <div className="panel-bar">
         {running ? (
           <button className="primary" onClick={stop} disabled={stopping}>
@@ -169,7 +212,7 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
                 </span>
               )}
               <span className="tile-ref num" title={c.ref}>
-                {hexCid(c.cid)}: {s ? hexBytes(s.data) : "—"}
+                {c.hex && c.name === hexCid(c.cid) ? (s ? decimal(s.data) : "—") : `${hexCid(c.cid)}: ${s ? hexBytes(s.data) : "—"}`}
                 {c.ref ? ` · ${c.ref}` : ""}
               </span>
             </div>
@@ -191,17 +234,17 @@ export function ConsultLive({ t, onError, onRunning }: Props) {
         <summary>{C.choose(selected.length)}</summary>
         <div className="panel-bar">
           <span className="muted">{C.presets}</span>
-          {PRESETS.map((p) => (
+          {presets.map((p) => (
             <button key={p.id} className="secondary" disabled={running} onClick={() => choose(p.cids)} title={C.presetHint[p.id]}>
               {C.presetName[p.id] ?? p.id}
             </button>
           ))}
         </div>
         <div className="cid-pick">
-          {LIVE_CIDS.map((c) => (
+          {list.map((c) => (
             <label key={c.cid} className="check">
               <input type="checkbox" checked={selected.includes(c.cid)} disabled={running} onChange={() => toggle(c.cid)} />
-              <span className="num">{hexCid(c.cid)}</span> {c.name}
+              <span className="num">{hexCid(c.cid)}</span>{c.name !== hexCid(c.cid) ? ` ${c.name}` : ""}
             </label>
           ))}
         </div>

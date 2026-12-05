@@ -39,6 +39,8 @@ export function App() {
   const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive">("codes");
   /// Consult II live data runs: the link is busy until it stops.
   const [consultLive, setConsultLive] = useState(false);
+  // Consult research mode (docs/protocol.md §11.12): off at every start of the program.
+  const [research, setResearch] = useState(false);
   const [codes, setCodes] = useState<CodesInfo | null>(null);
   const [tests, setTests] = useState<TestsInfo | null>(null);
   const [reading, setReading] = useState(false);
@@ -519,8 +521,8 @@ export function App() {
             {tab === "codes" && (
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
-            {tab === "consult" && <Consult t={t} live={live || consultLive} onError={setError} />}
-            {tab === "consultLive" && <ConsultLive t={t} onError={setError} onRunning={setConsultLive} />}
+            {tab === "consult" && <Consult t={t} live={live || consultLive} research={research} onResearch={setResearch} onError={setError} />}
+            {tab === "consultLive" && <ConsultLive t={t} research={research} onError={setError} onRunning={setConsultLive} />}
             {tab === "tests" && <Tests t={t} lang={lang} live={live} info={tests} onInfo={setTests} onError={setError} />}
             {tab === "analysis" && (
               <div className="panel">

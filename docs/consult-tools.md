@@ -21,6 +21,10 @@ second). Ready sets in the parameter list, each only from the CIDs the ECM lists
 | 14xx | `1401`–`140D`, `1410`–`141D` | probably the freeze frame, as bytes |
 | 15xx | `1502`–`150A` | laid out like 13xx, meaning unknown (since 0.21.0) |
 
+In research mode (since 0.22.0) the same view reads the transmission or AWD ECU instead (C-14,
+`docs/protocol.md` §11.14): car standing in P, engine may run, only the CIDs each unit lists; sets
+"all", "11xx", "12xx", "13xx". Values are bytes and bits, with the decimal under each byte value.
+
 ## Stall watch
 
 While Consult live data runs, the program keeps the last 30 s of values. When engine speed (`1201`)

@@ -12,16 +12,17 @@ const UNITS = ["tcm", "abs", "awd"] as const;
 interface Props {
   t: Dict;
   live: boolean;
+  /// Research mode: the full sweeps and live data from the other units (docs/protocol.md §11.12).
+  research: boolean;
+  onResearch(r: boolean): void;
   onError(e: UiError | null): void;
 }
 
-export function Consult({ t, live, onError }: Props) {
+export function Consult({ t, live, research, onResearch: setResearch, onError }: Props) {
   const [running, setRunning] = useState<Kind | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ProbeInfo | null>(null);
   const [stopping, setStopping] = useState(false);
-  // Research mode: the full sweeps (docs/protocol.md §11.12). Off at every start of the program.
-  const [research, setResearch] = useState(false);
   const full = (k: "short" | (typeof UNITS)[number]): Kind => (research ? (`${k}-full` as Kind) : k);
   const base = (k: Kind) => k.replace("-full", "") as "short" | "bitmaps" | (typeof UNITS)[number];
 

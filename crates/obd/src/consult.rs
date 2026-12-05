@@ -585,29 +585,69 @@ pub const LIVE_CIDS: [u16; 105] = [
     0x150A,
 ];
 
+/// C-14 (since 0.21.0): what live data may read from the transmission ECU — exactly the 83 CIDs it
+/// listed in its bitmaps on the FX35 (2026-12-05, `docs/protocol.md` §11.13), each read three times
+/// with the engine off without a restart.
+pub const TCM_LIVE_CIDS: [u16; 83] = [
+    0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1106, 0x1107, 0x1108, 0x1109, 0x110A, 0x110B, 0x110C, 0x110D,
+    0x110E, 0x110F, 0x1110, 0x1111, 0x1112, 0x1113, 0x1114, 0x1115, 0x1116, 0x1117, 0x1118, 0x1119, 0x111A,
+    0x111B, 0x111C, 0x111D, 0x111E, 0x111F, 0x1121, 0x1122, 0x1123, 0x1124, 0x1125, 0x1126, 0x1127, 0x1128,
+    0x1129, 0x112A, 0x112B, 0x112C, 0x112D, 0x112E, 0x113B, 0x113C, 0x1201, 0x1202, 0x1203, 0x1204, 0x1205,
+    0x1206, 0x1207, 0x122F, 0x1230, 0x1231, 0x1232, 0x1233, 0x1234, 0x1235, 0x1236, 0x1237, 0x1238, 0x1239,
+    0x123A, 0x1301, 0x1302, 0x1303, 0x1304, 0x1305, 0x1306, 0x1307, 0x1308, 0x1309, 0x130A, 0x130B, 0x130D,
+    0x130F, 0x1310, 0x1311, 0x1321, 0x1322,
+];
+
+/// C-14: the same for the AWD ECU, its 24 listed CIDs (2026-12-05).
+pub const AWD_LIVE_CIDS: [u16; 24] = [
+    0x1101, 0x1106, 0x1109, 0x110B, 0x110C, 0x110D, 0x110E, 0x110F, 0x1110, 0x1201, 0x1202, 0x1203, 0x1204,
+    0x1205, 0x1206, 0x1207, 0x1208, 0x1209, 0x1301, 0x1302, 0x1303, 0x1304, 0x1305, 0x1306,
+];
+
+/// The ECU live data may be read from, the ID (`1A 81`) its list was taken on, and the list. The ABS
+/// is not here: its live data waits for the step with the car moving (C-13 warning, BRC-40).
+pub fn live_list(ecu: u8) -> Option<(&'static [&'static str], &'static [u16])> {
+    match ecu {
+        ECM => Some((&VERIFIED_ECM_IDS, &LIVE_CIDS)),
+        TCM => Some((&["CL101"], &TCM_LIVE_CIDS)),
+        AWD => Some((&["CG100"], &AWD_LIVE_CIDS)),
+        _ => None,
+    }
+}
+
 /// An open Consult II session for live data.
 pub struct Live {
+    pub ecu: u8,
     pub tester: u8,
     pub key_bytes: [u8; 2],
 }
 
-/// Ends an open OBD session (silence, P3max) and wakes the ECM by its own address, tester `FC`
-/// then `F1`. `Ok(None)`: it does not answer either.
-pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake) -> kline::Result<Option<Live>> {
+/// Ends an open OBD session (silence, P3max) and wakes `ecu` by its own address: the ECM from `FC`
+/// then `F1`, the TCM and AWD ECU from `FC` only. `Ok(None)`: no answer. An ECU without a live list
+/// is refused before anything is sent.
+pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Result<Option<Live>> {
+    let Some((ids, _)) = live_list(ecu) else {
+        return Err(Error::Framing(format!("no live list for ECU {ecu:02X}")));
+    };
     if bus.session().is_some() {
         bus.close();
         bus.link_mut().sleep(SESSION_END);
     }
-    for tester in [TESTER, TESTER_OBD] {
-        match bus.connect_to(Address::physical(ECM, tester), wake) {
+    let testers: &[u8] = if ecu == ECM {
+        &[TESTER, TESTER_OBD]
+    } else {
+        &[TESTER]
+    };
+    for &tester in testers {
+        match bus.connect_to(Address::physical(ecu, tester), wake) {
             Ok(s) => {
-                // The C-10 list holds only for the ECM it was verified on.
-                let id = match exchange(bus, &ConsultRequest::EcuId.payload(), ECM)? {
+                // A live list holds only for the ECU it was taken on.
+                let id = match exchange(bus, &ConsultRequest::EcuId.payload(), ecu)? {
                     Reply::Positive(d) => ecu_id_text(&d),
                     _ => None,
                 };
-                if !id.as_deref().is_some_and(|i| VERIFIED_ECM_IDS.contains(&i)) {
-                    let _ = exchange(bus, &ConsultRequest::Stop.payload(), ECM);
+                if !id.as_deref().is_some_and(|i| ids.contains(&i)) {
+                    let _ = exchange(bus, &ConsultRequest::Stop.payload(), ecu);
                     bus.close();
                     return Err(Error::Framing(format!(
                         "ECU ID {} is not one the live list is verified on",
@@ -615,6 +655,7 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake) -> kline::Result<Option<
                     )));
                 }
                 return Ok(Some(Live {
+                    ecu,
                     tester,
                     key_bytes: s.key_bytes,
                 }));
@@ -637,27 +678,38 @@ fn ecu_id_text(d: &[u8]) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-/// One value: `22 hh ll 04 01`, only for a CID of [`LIVE_CIDS`]. Returns the data after `62 hh ll`.
-pub fn read_live<L: Link>(bus: &mut Bus<L>, cid: u16) -> kline::Result<Reply> {
-    if !LIVE_CIDS.contains(&cid) {
-        return Err(Error::Framing(format!("CID {cid:04X} is not on the C-10 list")));
+/// One value: `22 hh ll 04 01`, only for a CID of the session ECU's live list ([`live_list`]), and
+/// for the other units only what their own allow-list passes. Returns the data after `62 hh ll`.
+pub fn read_live<L: Link>(bus: &mut Bus<L>, live: &Live, cid: u16) -> kline::Result<Reply> {
+    let Some((_, list)) = live_list(live.ecu) else {
+        return Err(Error::Framing(format!("no live list for ECU {:02X}", live.ecu)));
+    };
+    if !list.contains(&cid) {
+        return Err(Error::Framing(format!(
+            "CID {cid:04X} is not on the live list of ECU {:02X}",
+            live.ecu
+        )));
     }
     let payload = ConsultRequest::CommonDataNissan(cid).payload();
-    if !is_allowed(&payload) {
+    let allowed = if live.ecu == ECM {
+        is_allowed(&payload)
+    } else {
+        is_allowed_unit(&payload)
+    };
+    if !allowed {
         return Err(Error::Framing(format!("refused to send {payload:02X?}")));
     }
-    Ok(match exchange(bus, &payload, ECM)? {
+    Ok(match exchange(bus, &payload, live.ecu)? {
         Reply::Positive(d) if d.len() >= 3 && d[1..3] == payload[1..3] => Reply::Positive(d[3..].to_vec()),
         Reply::Positive(d) => Reply::Failed(format!("answer for another CID: {d:02X?}")),
         other => other,
     })
 }
 
-/// Ends the session (`82`) and forgets it.
 /// Ends live data. `82` only on a healthy session; after an error nothing more is sent.
-pub fn close_live<L: Link>(bus: &mut Bus<L>, healthy: bool) {
+pub fn close_live<L: Link>(bus: &mut Bus<L>, live: &Live, healthy: bool) {
     if healthy {
-        let _ = exchange(bus, &ConsultRequest::Stop.payload(), ECM);
+        let _ = exchange(bus, &ConsultRequest::Stop.payload(), live.ecu);
     }
     bus.close();
 }
@@ -753,6 +805,23 @@ mod tests {
         }
         for c in [0x1301, 0x1306, 0x1311, 0x140E, 0x140F, 0x1420] {
             assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
+        }
+    }
+
+    #[test]
+    fn unit_live_lists_are_what_they_listed_and_pass_their_allow_list() {
+        assert!(live_list(ABS).is_none(), "ABS live data waits for its own step");
+        assert!(live_list(0x30).is_none());
+        for (ecu, n) in [(TCM, 83), (AWD, 24)] {
+            let (_, list) = live_list(ecu).expect("list");
+            assert_eq!(list.len(), n);
+            for &c in list {
+                assert!(!is_bitmap(c), "{c:04X}");
+                assert!(
+                    is_allowed_unit(&ConsultRequest::CommonDataNissan(c).payload()),
+                    "{c:04X}"
+                );
+            }
         }
     }
 

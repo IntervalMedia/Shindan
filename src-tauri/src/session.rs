@@ -95,7 +95,8 @@ enum Cmd {
     Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
     Tests(Sender<CmdResult<TestsInfo>>),
     Cvn(Sender<CmdResult<Vec<String>>>),
-    ConsultLive(Vec<u16>, bool, Sender<CmdResult<Option<String>>>),
+    /// ECU address, CIDs, record.
+    ConsultLive(u8, Vec<u16>, bool, Sender<CmdResult<Option<String>>>),
     Close(Sender<Option<String>>),
 }
 
@@ -612,19 +613,38 @@ pub async fn consult_live_start(
     state: State<'_, AppState>,
     cids: Vec<String>,
     record: bool,
+    unit: Option<String>,
 ) -> CmdResult<Option<String>> {
+    // C-14: the transmission and AWD ECUs (research mode in the interface), car standing.
+    let ecu = match unit.as_deref() {
+        None => consult::ECM,
+        Some("tcm") => consult::TCM,
+        Some("awd") => consult::AWD,
+        Some(other) => return Err(ui_error("cid-range", format!("no live data for {other}"))),
+    };
+    let (_, allowed) = consult::live_list(ecu).ok_or_else(|| ui_error("cid-range", "no live list"))?;
     let mut list = Vec::new();
     for c in &cids {
         match u16::from_str_radix(c, 16) {
-            Ok(x) if consult::LIVE_CIDS.contains(&x) => list.push(x),
-            _ => return Err(ui_error("cid-range", format!("not on the C-10 list: {c}"))),
+            Ok(x) if allowed.contains(&x) => list.push(x),
+            _ => return Err(ui_error("cid-range", format!("not on the live list: {c}"))),
         }
     }
     if list.is_empty() {
         return Err(ui_error("cid-range", "no CIDs chosen"));
     }
     state.consult_stop.store(false, Ordering::SeqCst);
-    ask(state, move |reply| Cmd::ConsultLive(list, record, reply)).await?
+    ask(state, move |reply| Cmd::ConsultLive(ecu, list, record, reply)).await?
+}
+
+/// Name of an ECU in logs and file names.
+fn unit_name(ecu: u8) -> &'static str {
+    match ecu {
+        consult::TCM => "TCM",
+        consult::ABS => "ABS",
+        consult::AWD => "AWD",
+        _ => "ECM",
+    }
 }
 
 #[tauri::command]
@@ -654,16 +674,35 @@ struct ConsultLiveEnded {
 fn run_consult_live<L: Link>(
     client: &mut Client<L>,
     ctx: &Context,
+    ecu: u8,
     cids: Vec<u16>,
     record: bool,
     reply: Sender<CmdResult<Option<String>>>,
 ) -> bool {
-    let opened = consult::open_live(client.bus_mut(), ctx.wake);
+    // C-14: the other units only with the car standing (one OBD byte, 0 km/h); the engine may run.
+    if ecu != consult::ECM {
+        let e = match vehicle_speed(client, ctx) {
+            Some(0) => None,
+            Some(v) => Some(ui_error("not-standing-live", format!("{v} km/h"))),
+            None => Some(ui_error("not-standing-live", "no speed from OBD")),
+        };
+        if let Some(e) = e {
+            applog::write(&format!("Consult II {} live data: {}", unit_name(ecu), e.message));
+            let _ = reply.send(Err(e));
+            return false;
+        }
+    }
+    let unit = if ecu == consult::ECM {
+        String::new()
+    } else {
+        format!(" {}", unit_name(ecu))
+    };
+    let opened = consult::open_live(client.bus_mut(), ctx.wake, ecu);
     let mut csv = None;
     let mut path = None;
     let mut file = match &opened {
         Ok(Some(_)) if record => {
-            let name = format!("{} live.csv", Local::now().format("%Y-%m-%d %H-%M-%S"));
+            let name = format!("{}{unit} live.csv", Local::now().format("%Y-%m-%d %H-%M-%S"));
             let full = files::app_dir(&ctx.app, CONSULT_DIR).map(|d| d.join(&name));
             match full.and_then(|p| {
                 File::create(&p)
@@ -685,10 +724,10 @@ fn run_consult_live<L: Link>(
         }
         _ => None,
     };
-    let start_err = match opened {
+    let (session, start_err) = match opened {
         Ok(Some(l)) => {
             applog::write(&format!(
-                "Consult II live data: {} CIDs, tester {:02X}{}",
+                "Consult II{unit} live data: {} CIDs, tester {:02X}{}",
                 cids.len(),
                 l.tester,
                 file.as_deref()
@@ -696,16 +735,22 @@ fn run_consult_live<L: Link>(
                     .unwrap_or_default()
             ));
             let _ = reply.send(Ok(file.clone()));
-            None
+            (Some(l), None)
         }
-        Ok(None) => Some(ui_error("no-answer", "the ECM did not answer Consult II")),
-        Err(e) => Some(e.into()),
+        Ok(None) => (
+            None,
+            Some(ui_error(
+                "no-answer",
+                format!("the {} did not answer Consult II", unit_name(ecu)),
+            )),
+        ),
+        Err(e) => (None, Some(e.into())),
     };
     let mut error = None;
     if let Some(e) = start_err {
-        applog::write(&format!("Consult II live data: {}", e.message));
+        applog::write(&format!("Consult II{unit} live data: {}", e.message));
         let _ = reply.send(Err(e));
-    } else {
+    } else if let Some(live) = session {
         let start = Instant::now();
         let mut written = 0usize;
         let mut active = cids.clone();
@@ -718,7 +763,7 @@ fn run_consult_live<L: Link>(
                     break 'run;
                 }
                 let t = start.elapsed().as_millis() as u64;
-                match consult::read_live(client.bus_mut(), cid) {
+                match consult::read_live(client.bus_mut(), &live, cid) {
                     Ok(consult::Reply::Positive(data)) => {
                         if let Some(w) = csv.as_mut() {
                             let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
@@ -747,7 +792,7 @@ fn run_consult_live<L: Link>(
                         }
                         error = Some(ui_error(
                             "consult-abort",
-                            format!("the ECM gave no valid answer to CID {cid:04X}"),
+                            format!("the {} gave no valid answer to CID {cid:04X}", unit_name(ecu)),
                         ));
                         break 'run;
                     }
@@ -758,7 +803,7 @@ fn run_consult_live<L: Link>(
                 }
             }
         }
-        consult::close_live(client.bus_mut(), error.is_none());
+        consult::close_live(client.bus_mut(), &live, error.is_none());
         if let Some(mut w) = csv.take() {
             let _ = w.flush();
             drop(w);
@@ -771,7 +816,7 @@ fn run_consult_live<L: Link>(
             }
         }
         applog::write(&format!(
-            "Consult II live data stopped{}",
+            "Consult II{unit} live data stopped{}",
             error
                 .as_ref()
                 .map(|e| format!(": {}", e.message))
@@ -948,6 +993,19 @@ fn read_test_results<L: Link>(client: &mut Client<L>, ctx: &Context) -> CmdResul
     })
 }
 
+/// Vehicle speed from `01 0D` of the ECU being read: exactly one byte, anything else is not a speed.
+fn vehicle_speed<L: Link>(client: &mut Client<L>, ctx: &Context) -> Option<u8> {
+    client.current(0x0D).ok().and_then(|answers| {
+        answers
+            .iter()
+            .find(|a| a.ecu == ctx.info.ecu)
+            .and_then(|a| match a.data[..] {
+                [v] => Some(v),
+                _ => None,
+            })
+    })
+}
+
 /// Engine speed of the ECU being read, from `01 0C`; `None` when it does not answer.
 fn engine_rpm<L: Link>(client: &mut Client<L>, ctx: &Context) -> Option<u32> {
     client.current(0x0C).ok().and_then(|answers| {
@@ -1105,17 +1163,7 @@ fn probe_inner<L: Link>(
     }
     // The other units, ABS above all, only with the car standing (C-13).
     if matches!(kind, consult::Kind::Unit(..)) {
-        // Exactly one byte from the engine ECU; anything else is not a speed.
-        let speed = client.current(0x0D).ok().and_then(|answers| {
-            answers
-                .iter()
-                .find(|a| a.ecu == ctx.info.ecu)
-                .and_then(|a| match a.data[..] {
-                    [v] => Some(v),
-                    _ => None,
-                })
-        });
-        match speed {
+        match vehicle_speed(client, ctx) {
             Some(0) => {}
             Some(v) => return Err(ui_error("not-standing", format!("{v} km/h"))),
             None => return Err(ui_error("not-standing", "no speed from OBD")),
@@ -1395,7 +1443,7 @@ fn restore<L: Link>(
                 Cmd::Cvn(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
-                Cmd::ConsultLive(_, _, reply) => {
+                Cmd::ConsultLive(_, _, _, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
             }
@@ -1616,11 +1664,11 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                     break;
                 }
             }
-            Some(Cmd::ConsultLive(cids, record, reply)) => {
+            Some(Cmd::ConsultLive(ecu, cids, record, reply)) => {
                 if live.is_some() {
                     let _ = reply.send(Err(ui_error("busy", "live data is running")));
                 } else {
-                    let aborted = run_consult_live(&mut client, &ctx, cids, record, reply);
+                    let aborted = run_consult_live(&mut client, &ctx, ecu, cids, record, reply);
                     if aborted {
                         end_after_abort(&ctx);
                         break;

@@ -521,7 +521,30 @@ Observations, nothing named yet:
 - **AWD.** `1106` `5F`, `110B`/`110C` `F8`, `110E` `FE`, `110F` `FF`; `12xx` all zeros at a stand.
 
 Next, each with a written request first: the same lists with the engine running and with the car
-moving (wheel speeds, ATF temperature, AWD current should change), which needs a unit live mode.
+moving (wheel speeds, ATF temperature, AWD current should change), which needs a unit live mode
+(§11.14).
+
+### 11.14 C-14: live data from the TCM and AWD ECU, car standing
+
+**Approved 2026-12-05, since 0.22.0.** Research mode only (the switch of §11.12). The C-10 loop,
+pointed at one of two other units:
+
+| # | Bytes | Rule |
+|---|---|---|
+| C-14a | fast init to `18` (TCM) or `22` (AWD), `81` from `FC` only | before it: OBD `0D` exactly one byte, 0 km/h; the engine may run |
+| C-14b | `1A 81` | must be `CL101` at `18`, `CG100` at `22`; anything else: `82`, close, nothing read |
+| C-14c | `22 hh ll 04 01`, the chosen CIDs in turn | only the unit's own list (`consult::TCM_LIVE_CIDS`, 83; `AWD_LIVE_CIDS`, 24: exactly what each listed on 2026-12-05) and `consult::is_allowed_unit` |
+| C-14d | `82` | at Stop, only on a healthy session |
+
+The same safety as C-10 since 0.20.0: an answer counts only from the unit asked and for the CID
+asked; the first silence or invalid answer ends everything (no `82`, no OBD wake-up, the connection
+closes); a refused CID is dropped from the run. Values are shown as bytes (11xx, 12xx, with the
+decimal as a lead) and bits (13xx); nothing is named before it is seen to follow something on the
+car. Recorded as `Consult II\<time> TCM live.csv` / `AWD live.csv`, same columns as C-10.
+
+Not in C-14: the ABS/VDC (BRC-40: diagnosis may suspend ABS control; waits for its own step), the
+car moving (the standing check is made once, at the start: driving off during the run is not
+detected, the interface says to stand in P), fault codes, `AC`, anything outside the lists.
 
 ### 11.7 CIDs to check (not confirmed on the FX35)
 
