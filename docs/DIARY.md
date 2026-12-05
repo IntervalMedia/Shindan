@@ -285,8 +285,8 @@ The + and − taps (`1303` b2/b3) were not caught: each bit is read about once a
 always 1); not the one-hot of the source.
 
 **Solenoids, 50 s, P then D on the brake.** Commanded and measured equal within a count throughout:
-line pressure 0.56–0.58 A, I/C 0.70–0.72, FR/B 0.67–0.69, D/C 0.72–0.74, TCC and HLR/C 0.01 A.
-At the shift to D, line pressure and I/C dipped to 0.54 and 0.59–0.62 A for about 2 s.
+line pressure 0.58–0.59 A, I/C 0.72–0.73, FR/B 0.68–0.70, D/C 0.73–0.74, TCC and HLR/C 0.01 A.
+At the shift to D, line pressure and I/C dipped to 0.55 and 0.59–0.63 A for about 2 s.
 
 **AWD, 52 s** (P, D on the brake, steering left then right). `1110` ETS SOLENOID 0 A all along.
 `1302` `08 0C` with the engine running, `04 0C` with it stopped this morning: b3/b2 look like
