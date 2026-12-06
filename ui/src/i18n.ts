@@ -414,7 +414,7 @@ const ru = {
     presets: "Набор:",
     bit: (n: number) => `бит ${n}`,
     unit: "Блок:",
-    unitName: { ecm: "двигатель", tcm: "коробка передач", awd: "полный привод" },
+    unitName: { ecm: "Двигатель", tcm: "Коробка передач", awd: "Полный привод" },
     unitHint:
       "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. Если блок ответит неправильно, программа переподключится сама; на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
     presetName: {
@@ -1052,7 +1052,7 @@ const en: Dict = {
     presets: "Set:",
     bit: (n) => `bit ${n}`,
     unit: "ECU:",
-    unitName: { ecm: "engine", tcm: "transmission", awd: "AWD" },
+    unitName: { ecm: "Engine", tcm: "Transmission", awd: "AWD" },
     unitHint:
       "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. If the ECU answers wrongly, the program reconnects by itself; the car is not affected. If a warning lamp lights, stop reading.",
     presetName: {

@@ -1881,3 +1881,80 @@ button.busy {
 @keyframes busy-pulse {
   50% { filter: brightness(1.35); }
 }
+
+/* ECU cards: pick the ECU for live data, start a fault-code read. Slanted like the tabs. */
+.unit-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+.unit-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 170px;
+  padding: 9px 24px 11px 20px;
+  border: none;
+  background: var(--paper-2);
+  color: var(--ink);
+  text-align: left;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+.unit-card svg {
+  flex: none;
+  color: var(--main-2);
+  transition: color 0.15s;
+}
+.unit-card-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.unit-card-text small {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.unit-card:hover:not(:disabled):not(.active) {
+  background: var(--grey);
+  transform: translateY(-1px);
+}
+.unit-card:hover:not(:disabled):not(.active) svg {
+  color: var(--accent);
+}
+.unit-card.active {
+  background: var(--main);
+  color: var(--paper);
+  cursor: default;
+}
+.unit-card.active svg {
+  color: var(--paper);
+}
+.unit-card.active .unit-card-text small {
+  color: var(--grey);
+}
+/* Burgundy bar under the chosen card. */
+.unit-card.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+}
+.unit-card:disabled:not(.active):not(.busy) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.unit-card.busy {
+  background: var(--accent);
+  color: var(--paper);
+}
+.unit-card.busy svg,
+.unit-card.busy .unit-card-text small {
+  color: var(--paper);
+}

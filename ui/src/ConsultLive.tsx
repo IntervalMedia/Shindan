@@ -4,6 +4,7 @@ import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, UNI
 import { OFFSETS, StallWatch, valueAt, type StallEvent } from "./stall";
 import { unitName, type Dict, type Lang } from "./i18n";
 import { localize } from "./cidLabels";
+import { UnitCards } from "./UnitCards";
 
 interface Props {
   t: Dict;
@@ -170,15 +171,7 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     <div className="panel consult-live">
       <h2>{C.title}</h2>
       {research && (
-        <div className="panel-bar">
-          <span className="muted">{C.unit}</span>
-          {(["ecm", "tcm", "awd"] as const).map((u) => (
-            <label key={u} className="check">
-              <input type="radio" name="consult-unit" checked={unit === u} disabled={running || starting} onChange={() => setUnit(u)} />
-              {C.unitName[u]}
-            </label>
-          ))}
-        </div>
+        <UnitCards units={["ecm", "tcm", "awd"]} names={C.unitName} value={unit} disabled={running || starting} onPick={(u) => setUnit(u as Unit)} />
       )}
       {unit === "ecm" ? <p className="fine">{C.hint}</p> : <p className="warn research-warn">{C.unitHint}</p>}
       <div className="panel-bar">

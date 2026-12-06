@@ -8,6 +8,7 @@ import { codeTitle } from "./dtcTitles";
 import type { Dict, Lang } from "./i18n";
 import { nissanTitle } from "./nissanCodes";
 import { unitCodeTitle } from "./unitCodes";
+import { UnitCards } from "./UnitCards";
 
 type Kind = ProbeInfo["kind"];
 const UNITS = ["tcm", "abs", "awd"] as const;
@@ -129,18 +130,14 @@ export function Consult({ t, lang, live, research, onResearch: setResearch, onEr
         <div className="consult-codes">
           <h3>{t.consult.codesTitle}</h3>
           <p className="fine">{t.consult.codesHint}</p>
-          <div className="panel-bar">
-            {CODE_UNITS.map((u) => (
-              <button
-                key={u}
-                className={`secondary${reading === u ? " busy" : ""}`}
-                onClick={() => void readCodes(u)}
-                disabled={!!running || live || !!reading}
-              >
-                {reading === u ? t.consult.codesReading : t.consult.codesUnit[u]}
-              </button>
-            ))}
-          </div>
+          <UnitCards
+            units={CODE_UNITS}
+            names={t.consult.codesUnit}
+            busy={reading}
+            busyText={t.consult.codesReading}
+            disabled={!!running || live || !!reading}
+            onPick={(u) => void readCodes(u)}
+          />
           {codes && (
             <div className={`consult-result ${codes.r.codes ? "ok" : ""}`} role="status">
               <b>
