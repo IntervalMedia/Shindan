@@ -197,12 +197,15 @@ const amps = (d: number[]) => (a(d) * 0.65) / 128;
 const TCM_NAMED: CidInfo[] = [
   cand(0x1101, "VHCL/S SE·A/T", "km/h", a),
   cand(0x1102, "VHCL/S SE·MTR", "km/h", a),
-  cand(0x1103, "OUTPUT REV", "rpm", rpm32),
-  cand(0x1104, "TURBINE REV", "rpm", rpm32),
+  // Checked 2026-12-06 driving: equal in 4th, ratio 1104/1103 = 2.24, 1.48, 1.00, 0.83 in 2nd–5th.
+  { ...cand(0x1103, "OUTPUT REV", "rpm", rpm32, 0, "= 1104 in 4th"), status: "checked" },
+  { ...cand(0x1104, "TURBINE REV", "rpm", rpm32, 0, "= 1103 in 4th"), status: "checked" },
   cand(0x1105, "F SUN GW REV", "rpm", rpm32),
   cand(0x1106, "F CARR GR REV", "rpm", rpm32),
   { ...cand(0x1107, "ENGINE SPEED", "rpm", rpm32, 0, "= ECM 1201 at idle"), status: "checked" },
-  cand(0x1108, "TC SLIP SPEED", "rpm", (d) => a(d) * 2),
+  // 130B GEAR checked below: 0–4 = 1st–5th, matching the ratio (2026-12-06).
+  // Signed: negative when coasting (turbine faster than engine), 7F at the top (2026-12-06).
+  cand(0x1108, "TC SLIP SPEED", "rpm", (d) => (a(d) > 127 ? a(d) - 256 : a(d)) * 2),
   cand(0x1109, "ACCELE POSI", "", (d) => (a(d) * 62) / 255, 1),
   cand(0x110a, "THROTTLE POSI", "", (d) => a(d) * 0.5, 1),
   cand(0x110b, "ATF TEMP 1", "°C", (d) => a(d) - 40),
@@ -222,30 +225,43 @@ const TCM_NAMED: CidInfo[] = [
   cand(0x1119, "FR/B SOL MON", "A", amps, 3),
   cand(0x111a, "D/C SOL MON", "A", amps, 3),
   cand(0x111b, "HLR/C SOL MON", "A", amps, 3),
-  cand(0x111c, "GEAR RATIO", "", (d) => a(d) * 0.125, 2),
+  // Published × 0.125; on the FX35 it is A / 64, the same as 1104 / 1103 in every gear (2026-12-06).
+  { ...cand(0x111c, "GEAR RATIO", "", (d) => a(d) / 64, 2, "= 1104 / 1103"), status: "checked" },
   { cid: 0x111d, name: "C/V CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111e, name: "C/V CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111f, name: "C/V CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  { cid: 0x1121, name: "UNIT CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  { cid: 0x1122, name: "UNIT CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  { cid: 0x1123, name: "UNIT CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  // Published as TRGT GR RATIO, but on the FX35 it follows engine speed, slightly ahead (2026-12-05).
-  { cid: 0x1124, name: "1124", unit: "", status: "raw", hex: true, ref: "follows engine speed" },
-  cand(0x113c, "VEHICLE SPEED", "km/h", a),
+  // 1121–112E carry the bytes of 1101–110E (2026-12-06): published names do not apply.
+  ...[0x1121, 0x1122, 0x1123, 0x1124, 0x1125, 0x1126, 0x1127, 0x1128, 0x1129, 0x112a].map(
+    (cid): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", hex: true, ref: `= ${hexCid(cid - 0x20)}?` }),
+  ),
+  // Published as VEHICLE SPEED; on the FX35 it moves with the gear ratio (= 111C when steady).
+  { cid: 0x113c, name: "113C", unit: "", status: "raw", hex: true, ref: "≈ 111C" },
+  // b0–b3 change with the selector (2026-12-06): P 0, R b0 b3, N b0 b1, D b0–b3; names unknown.
+  sw(0x1301, "Range switch?", { 0: "PNP SW 1?", 1: "PNP SW 2?", 2: "PNP SW 3?", 3: "PNP SW 4?" }, "AT-113…115"),
   sw(0x1302, "ATF pressure switches", { 0: "ATF PRES SW 1", 1: "ATF PRES SW 2", 2: "ATF PRES SW 3", 3: "ATF PRES SW 4?", 4: "ATF PRES SW 5", 5: "ATF PRES SW 6" }, "AT-113…115"),
-  sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115", [0, 1]),
+  sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115", [0, 1, 2, 3]),
   sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115", [3]),
   sw(0x1305, "TCS, ACC signals", { 0: "TCS SIGNAL 2", 1: "TCS SIGNAL 1", 2: "TCS GR/P KEEP", 3: "ACC SIGNAL?", 4: "ACC OD CUT?", 5: "ABS SIGNAL" }, "AT-113…115"),
   sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115", [0, 1, 2, 3]),
   sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115", [1, 2]),
   { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "AT-113…115" },
-  cand(0x130b, "GEAR", "", (d) => a(d) + 1),
+  { ...cand(0x130b, "GEAR", "", (d) => a(d) + 1, 0, "= ratio 111C"), status: "checked" },
   cand(0x130d, "NEXT GR POSI", "", a),
   cand(0x130f, "SHIFT MODE", "", a),
   cand(0x1310, "MANU GR POSI", "", a),
 ];
+// AWD 1202–1205: zero standing, rise together with speed and part in turns (2026-12-06); TF-45 lists
+// four wheel speeds in km/h. The scale (U16 / 256) is a lead from the car's range, not checked.
+const wheel = (cid: number, n: number): CidInfo => cand(cid, `Wheel speed ${n}?`, "km/h", (d) => u16(d) / 256, 1, "TF-45");
 const AWD_NAMED: CidInfo[] = [
   cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45"),
+  wheel(0x1202, 1),
+  wheel(0x1203, 2),
+  wheel(0x1204, 3),
+  wheel(0x1205, 4),
+  { cid: 0x1109, name: "1109", unit: "", status: "raw", hex: true, ref: "rises with the throttle" },
+  // b4 drops while braking (2026-12-06), 1 otherwise.
+  sw(0x1301, "Brake?", { 4: "not braking?" }, "TF-45"),
   // b2 with the engine stopped, b3 running (2026-12-05); TF-45 lists ENG SPEED SIG RUN/STOP.
   sw(0x1302, "Engine signal?", { 2: "ENG STOP?", 3: "ENG RUN?" }, "TF-45", [2, 3]),
 ];

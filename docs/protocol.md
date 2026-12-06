@@ -603,6 +603,13 @@ CV1/CV2/SV1/SV2, `1313` 2WD/4WD b2.
 
 **AWD:** `1110` ETS SOLENOID A × 0.02 A. Nothing else.
 
+**Driving (2026-12-06, `docs/DIARY.md`).** Checked: TCM `1103` OUTPUT REV and `1104` TURBINE
+REV (equal in 4th; ratio 2.24, 1.48, 1.00, 0.83 in 2nd–5th), `130B` GEAR (A + 1), `111C` GEAR RATIO
+= A / 64 (not × 0.125). `113C` follows `111C`, not a speed. `1108` signed. `1303` b2/b3 up/down.
+`1301` b0–b3 range switch contacts (P 00, R 09, N 03, D 0F). `1121`–`112E` repeat `1101`–`110E`.
+AWD `1202`–`1205` behave as the four wheel speeds (scale not checked), `1110` rises on hard starts,
+`1109` follows the throttle, `1301` b4 drops while braking.
+
 **Seen on the FX35 (2026-12-05 afternoon, `docs/DIARY.md`).** TCM `1107` ENGINE SPEED (A × 32)
 matches the ECM at idle: checked. Bits, 1 = on: `1304` b3 BRAKE SW; `1307` b0–b3 P/R/N/D; `1303` b0
 manual mode, b1 non-manual; `1309` b1 starter relay (P/N), b2 back-up lamp (R). `130F` 0 auto,

@@ -296,3 +296,45 @@ b4 cleared for about 5 s once. Steering changed nothing, as expected standing.
 
 After the last run the OBD link did not come back (keep-alive unanswered, then the port closed).
 
+## 2026-12-06 — TCM and AWD while driving (0.26.0)
+
+About 15 minutes of town driving up to 83 km/h, a passenger at the laptop, then standing tests.
+
+**One stop.** At 112 s into the first TCM run (accelerating in 2nd, 37 km/h) the TCM gave no valid
+answer to `1102`. The program stopped as designed (no more bytes, connection closed); reconnecting
+worked and the next runs (4 min and 3.5 min) had no error. Nothing happened to the car.
+
+**Gears.** With the speed set (`1101`–`1108`, `111C`, `1124`, `113C`, `130B`):
+
+| Gear (`130B` + 1) | `1104` / `1103` | `111C` | `111C` / 64 | km/h seen |
+|---|---|---|---|---|
+| 1 | 3.68 | 199–226 | 3.1–3.5 | 12–51 |
+| 2 | 2.24 | 144 | 2.25 | 13–83 |
+| 3 | 1.48 | 94 | 1.47 | 26–49 |
+| 4 | 1.00 | 63 | 0.98 | 36–71 |
+| 5 | 0.83 | 53 | 0.83 | 49–67 |
+
+In 4th `1103`, `1104`, `1105`, `1106` read the same byte: direct drive, so output and turbine speed
+share the A × 32 scale and `130B` counts gears from 0. `111C` is the ratio × 64 (the published
+× 0.125 is wrong here); the speed resolution (32 rpm) makes 1st coarse. `113C`, published as
+VEHICLE SPEED, follows `111C`. `1101`/`1102` (km/h) stay proportional to `1103` (about 26 rpm per
+km/h in 4th and 5th); not yet compared with the speedometer. `1108` is signed: up to `7F` under
+load, `AF`–`FB` when coasting (turbine faster than engine). No lock-up seen in this driving.
+
+**Manual mode** (standing): `1303` b2 UP SW LEVER and b3 DOWN SW LEVER, each held about 2 s, came
+through; `130F` 4. `1307` b4–b7 never set: in manual mode all position indicators are 0.
+
+**Selector, standing, full list.** `1301` b0–b3: P `00`, R `09`, N `03`, D `0F`: range switch
+contacts, names unknown. `1121`–`112E` carry the bytes of `1101`–`110E` (`1124` = `1104`, `1127` ≈
+`1107`, `1128` ≈ `1108`, `112B`–`112E` = `110B`–`110E`); the published names for `1121`–`1124` do
+not apply. ATF 53/58 °C, `110F` 13.9 V.
+
+**AWD.** `1202`–`1205` 0 standing, rising together with speed to `5680` (86 at U16/256), parting by
+a few percent in turns: four wheel speeds by TF-45, scale not checked. `1110` ETS SOLENOID jumps to
+0.3–2.2 A on hard starts and is 0 otherwise; `1109` rises with the throttle (0–C8). `1301` b4 goes
+to 0 while braking. `1209` `3C00` above town speed, `1E00`/`0A00` near a stop.
+
+**Engine, after the drive.** Consult idle: 662 rpm, coolant 83 °C. OBD: no stored code, **P0327
+pending** (knock sensor 1 circuit low, bank 1); mode 06 TID `30` CID `8B` 0 against a minimum of 6,
+the only result outside its limit. No codes on 2026-12-05.
+
