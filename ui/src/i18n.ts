@@ -421,7 +421,7 @@ const ru = {
 
   consultLive: {
     title: "Consult II: живые данные",
-    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает; «?» — бит ещё не проверен на FX35. 14xx, скорее всего, стоп-кадр, показан битами. 15xx устроены как 13xx, смысл пока неизвестен. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
+    hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает; «?» — бит ещё не проверен на FX35. 14xx — стоп-кадр (набор «стоп-кадр»). 15xx устроены как 13xx, смысл пока неизвестен. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
     start: "Старт",
     starting: "Подключаюсь к блоку…",
     stop: "Стоп",
@@ -1081,7 +1081,7 @@ const en: Dict = {
 
   consultLive: {
     title: "Consult II: live data",
-    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports; \"?\" marks a bit not yet checked on an FX35. 14xx is most likely the freeze frame, shown as bits. 15xx are laid out like 13xx; their meaning is not known yet. While reading, OBD is off; it comes back by itself after Stop.",
+    hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports; \"?\" marks a bit not yet checked on an FX35. 14xx is the freeze frame (the “freeze frame” set). 15xx are laid out like 13xx; their meaning is not known yet. While reading, OBD is off; it comes back by itself after Stop.",
     start: "Start",
     starting: "Connecting to the ECU…",
     stop: "Stop",

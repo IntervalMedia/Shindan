@@ -68,26 +68,41 @@ should work the same way, since the protocols are standard; if you try one, plea
   and the recording goes on.
 - **Русский, English, 日本語.**
 
+![Live data](docs/images/live-en.png)
+
+![Driving mode](docs/images/drive-en.png)
+
 ### Nissan Consult II
 
 A separate mode: "Switch to Consult II" after connecting. Read only as well.
 
+- **ECU cards:** engine, transmission, AWD. Pick one; the program wakes it and checks it is the
+  right unit.
 - **Engine ECU live data:** all 105 values the ECU lists itself: injection and mixture ratios per
-  bank, sensor voltages, timing, pedal and throttle, relays, switches (brake, P/N, A/C, fans) and
-  more. Ready sets: idle, pedal, O2 sensors, VVT, load. What has been checked on an FX35 against OBD
-  and the manual has no mark; the rest is marked "candidate" or "bytes".
+  bank, sensor voltages, timing, pedal and throttle, VVT, relays, switches (brake, P/N, A/C, fans),
+  freeze frame and more.
+- **Transmission live data:** speeds, turbine and output shaft speed, gear ratio, gear, selector
+  position, brake, manual mode.
+- **AWD live data:** all four wheel speeds, coupling current, throttle, brake, ABS/VDC signals.
+- **AWD tab:** the car from above: which wheel is faster or slower, how much current the coupling
+  gets, whether torque goes to the front. You can see how the drive works when accelerating and
+  when a wheel spins.
+- Every value has a readable name in Russian, English and Japanese. Ready sets: idle, pedal, O2
+  sensors, VVT, load, transmission temperatures and speeds, selector. What has been checked on an
+  FX35 against OBD, GPS and the manual has no mark; the rest is marked "candidate".
+- Reading works standing or driving; after a short link glitch the program reconnects by itself.
 - **Stalls:** if the engine stalls while reading, the program keeps 30 seconds before and after and
   shows what changed before it stopped.
 - **Discovery:** which values the ECU supports, for any Nissan of these years, engine off.
-- **Research mode** (switched on by hand): transmission live data (ATF temperatures, turbine speed,
-  solenoid currents, selector position) and AWD, standing or driving.
-- Consult live data starts on the ECU it has been checked on (FX35 2003, ECU 1CG071). On other cars
-  discovery works; its report can go with an
+- **Research mode** (switched on by hand): bytes not yet worked out, and reading engine, transmission,
+  AWD and ABS fault codes over Consult (no clearing).
+- Consult live data starts on the units it has been checked on (FX35 2003: engine 1CG071,
+  transmission CL101, AWD CG100). On other cars discovery works; its report can go with an
   [issue](https://github.com/ivan-zhuravlev/Shindan/issues).
 
-![Live data](docs/images/live-en.png)
+![Consult II live data](docs/images/consult-en.png)
 
-![Driving mode](docs/images/drive-en.png)
+![AWD](docs/images/awd-en.png)
 
 ## If something does not work
 
