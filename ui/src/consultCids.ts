@@ -272,7 +272,15 @@ const AWD_NAMED: CidInfo[] = [
   wheel(0x1203, 2),
   wheel(0x1204, 3),
   wheel(0x1205, 4),
-  { cid: 0x1109, name: "1109", unit: "", status: "raw", hex: true, ref: "rises with the throttle" },
+  // Leads from the drive of 2026-12-06, none checked: 1109 0–200 and 110D 0–255 with the pedal;
+  // 110B/110C signed, about −50 with the throttle closed and +50 floored (engine torque?); 1106
+  // tracks the supply; 1305 b3/b5 set during rear wheel spin, when the SLIP lamp lit.
+  cand(0x1109, "1109", "%", (d) => a(d) / 2, 0, "0–200 with the pedal"),
+  cand(0x110d, "110D", "%", (d) => (a(d) * 100) / 255, 0, "0–255 with the pedal"),
+  cand(0x110b, "110B", "", (d) => (a(d) > 127 ? a(d) - 256 : a(d)), 0, "signed"),
+  cand(0x110c, "110C", "", (d) => (a(d) > 127 ? a(d) - 256 : a(d)), 0, "signed"),
+  cand(0x1106, "1106", "V", (d) => a(d) / 8, 1, "tracks the supply"),
+  sw(0x1305, "TCS/VDC?", { 3: "TCS active?", 5: "VDC active?" }, "BRC-40"),
   // b4 drops while braking (2026-12-06), 1 otherwise.
   sw(0x1301, "Brake?", { 4: "not braking?" }, "TF-45"),
   // b2 with the engine stopped, b3 running (2026-12-05); TF-45 lists ENG SPEED SIG RUN/STOP.

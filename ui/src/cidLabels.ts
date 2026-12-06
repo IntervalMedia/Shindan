@@ -205,6 +205,13 @@ const TCM: Record<number, L> = {
     }),
   ),
   0x113c: L("Передаточное число, второе?", "Gear ratio, second?", "ギア比 (第2)?"),
+  // 1202–1207 never changed: engine off or running, 2026-12-05 and 06.
+  ...Object.fromEntries(
+    [0x1202, 0x1203, 0x1204, 0x1205, 0x1206, 0x1207].map((cid, i) => [
+      cid,
+      L(`Выученное значение ${i + 1}?`, `Learned value ${i + 1}?`, `学習値${i + 1}?`),
+    ]),
+  ),
   0x1301: L("Датчик положения селектора: контакты", "Range switch contacts", "インヒビタースイッチ接点"),
   0x1302: L("Реле давления ATF", "ATF pressure switches", "ATF圧力スイッチ"),
   0x1303: L("Ручной режим", "Manual mode", "マニュアルモード"),
@@ -275,12 +282,20 @@ const AWD: Record<number, L> = {
   0x1204: L("Скорость колеса: заднее правое", "Wheel speed: rear right", "車輪速：右後"),
   0x1205: L("Скорость колеса: заднее левое", "Wheel speed: rear left", "車輪速：左後"),
   0x1109: L("Педаль газа?", "Accelerator?", "アクセル?"),
+  0x110d: L("Дроссель?", "Throttle?", "スロットル?"),
+  0x110b: L("Момент двигателя?", "Engine torque?", "エンジントルク?"),
+  0x110c: L("Момент двигателя, второй?", "Engine torque, second?", "エンジントルク (第2)?"),
   0x1106: L("Напряжение питания?", "Supply voltage?", "電源電圧?"),
+  0x1305: L("Сигналы от ABS/VDC?", "Signals from ABS/VDC?", "ABS/VDCからの信号?"),
   0x1301: L("Тормоз?", "Brake?", "ブレーキ?"),
   0x1302: L("Работа двигателя", "Engine running", "エンジン作動"),
 };
 
 const AWD_BITS: Record<number, Record<number, L>> = {
+  0x1305: {
+    3: L("Работает TCS", "TCS active", "TCS作動"),
+    5: L("Работает VDC", "VDC active", "VDC作動"),
+  },
   0x1301: { 4: L("Не тормозит", "Not braking", "ブレーキなし") },
   0x1302: {
     2: L("Двигатель стоит", "Engine stopped", "エンジン停止"),
