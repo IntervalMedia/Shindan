@@ -55,6 +55,7 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
   const selected = selections[unit];
   const list = useMemo(() => localize(UNIT_CIDS[unit], unit, lang), [unit, lang]);
   const [running, setRunning] = useState(false);
+  const [starting, setStarting] = useState(false);
   // Samples count only while this view's own run is on, and the stall watch only for the engine.
   const runningRef = useRef(false);
   const unitRef = useRef<Unit>("ecm");
@@ -126,6 +127,9 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     choose(selected.includes(cid) ? selected.filter((x) => x !== cid) : [...selected, cid]);
 
   const start = async () => {
+    // Waking the ECU takes a few seconds: one start at a time, and the button says so.
+    if (starting) return;
+    setStarting(true);
     onError(null);
     latest.current.clear();
     times.current = [];
@@ -140,6 +144,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     } catch (e) {
       runningRef.current = false;
       onError(asUiError(e));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -168,7 +174,7 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
           <span className="muted">{C.unit}</span>
           {(["ecm", "tcm", "awd"] as const).map((u) => (
             <label key={u} className="check">
-              <input type="radio" name="consult-unit" checked={unit === u} disabled={running} onChange={() => setUnit(u)} />
+              <input type="radio" name="consult-unit" checked={unit === u} disabled={running || starting} onChange={() => setUnit(u)} />
               {C.unitName[u]}
             </label>
           ))}
@@ -181,8 +187,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
             {stopping ? C.stopping : C.stop}
           </button>
         ) : (
-          <button className="primary" onClick={start} disabled={selected.length === 0}>
-            {C.start}
+          <button className={`primary${starting ? " busy" : ""}`} onClick={start} disabled={selected.length === 0 || starting}>
+            {starting ? C.starting : C.start}
           </button>
         )}
         <label className="check">

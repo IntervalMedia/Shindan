@@ -62,6 +62,7 @@ interface Props {
   now: number;
   live: boolean;
   canStart: boolean;
+  starting?: boolean;
   recordingFile: string | null;
   link: LinkEvent | null;
   keyMark: { text: string; n: number } | null;
@@ -71,7 +72,7 @@ interface Props {
   onClose(): void;
 }
 
-export function Drive({ t, params, latest, now, live, canStart, recordingFile, link, keyMark, onMark, onStart, onStop, onClose }: Props) {
+export function Drive({ t, params, latest, now, live, canStart, starting, recordingFile, link, keyMark, onMark, onStart, onStop, onClose }: Props) {
   const shown = params.filter((p) => !p.id.startsWith("fuel_sys"));
   const [slots, setSlots] = useState<string[]>(() =>
     loadSlots().map((id, i) => (shown.some((p) => p.id === id) ? id : (shown[i]?.id ?? id))),
@@ -139,8 +140,8 @@ export function Drive({ t, params, latest, now, live, canStart, recordingFile, l
             ■ {t.live.stop}
           </button>
         ) : (
-          <button className="drive-btn" onClick={onStart} disabled={!canStart}>
-            ▶ {t.live.start}
+          <button className={`drive-btn${starting ? " busy" : ""}`} onClick={onStart} disabled={!canStart || starting}>
+            ▶ {starting ? t.live.starting : t.live.start}
           </button>
         )}
         <button className="drive-btn" onClick={onClose}>

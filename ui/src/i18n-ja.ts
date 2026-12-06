@@ -285,6 +285,7 @@ export const ja: Dict = {
 
   live: {
     start: "開始",
+    starting: "開始中…",
     stop: "停止",
     record: "記録する",
     recordingTo: "記録中",
@@ -398,6 +399,7 @@ export const ja: Dict = {
     title: "Consult II：ライブデータ",
     hint: "OBDにないエンジンECUの値：噴射時間、A/Fアルファ、バルブタイミング、スロットル電圧など。エンジン稼働中も可。番号 13xx はスイッチと状態で、ビットごとに 1 または 0。ECUが対応するビットだけを表示します。「?」はFX35で未確認のビットです。14xx はおそらくフリーズフレームで、ビットで表示します。15xx は 13xx と同じ形式ですが、意味はまだ不明です。読み取り中はOBDが切れ、「停止」後に自動で戻ります。",
     start: "開始",
+    starting: "ECUに接続中…",
     stop: "停止",
     stopping: "停止中…",
     record: "記録（CSV）",

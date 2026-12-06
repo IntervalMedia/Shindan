@@ -1871,3 +1871,13 @@ button.primary.danger {
   color: var(--accent);
   max-width: 920px;
 }
+
+/* A start that is under way: not clickable, visibly busy. */
+button.busy {
+  cursor: progress;
+  opacity: 1;
+  animation: busy-pulse 1s ease-in-out infinite;
+}
+@keyframes busy-pulse {
+  50% { filter: brightness(1.35); }
+}

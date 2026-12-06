@@ -14,6 +14,8 @@ export interface LiveBarProps {
   t: Dict;
   live: boolean;
   canStart: boolean;
+  /// Start pressed, waiting for the first answer.
+  starting?: boolean;
   record: boolean;
   onRecord(on: boolean): void;
   recordingFile: string | null;
@@ -51,8 +53,8 @@ export function LiveBar(p: LiveBarProps) {
           {t.live.stop}
         </button>
       ) : (
-        <button className="primary" disabled={!p.canStart} onClick={p.onStart}>
-          {t.live.start}
+        <button className={`primary${p.starting ? " busy" : ""}`} disabled={!p.canStart || p.starting} onClick={p.onStart}>
+          {p.starting ? t.live.starting : t.live.start}
         </button>
       )}
       <label className="check">

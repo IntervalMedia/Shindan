@@ -39,6 +39,8 @@ export function App() {
   const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive">("codes");
   /// Consult II live data runs: the link is busy until it stops.
   const [consultLive, setConsultLive] = useState(false);
+  // OBD live data: Start pressed, waiting for the backend.
+  const [starting, setStarting] = useState(false);
   // Consult research mode (docs/protocol.md §11.12): off at every start of the program.
   const [research, setResearch] = useState(false);
   const [codes, setCodes] = useState<CodesInfo | null>(null);
@@ -277,7 +279,8 @@ export function App() {
   };
 
   const startLive = async () => {
-    if (!conn) return;
+    if (!conn || starting) return;
+    setStarting(true);
     const pids = [...new Set(conn.params.filter((p) => selected.includes(p.id)).map((p) => p.pid))];
     history.current.clear();
     latest.current = {};
@@ -293,6 +296,8 @@ export function App() {
       setLive(true);
     } catch (e) {
       setError(asUiError(e));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -558,6 +563,7 @@ export function App() {
                 now={now.current}
                 rate={rate}
                 onStart={startLive}
+                starting={starting}
                 onStop={stopLive}
                 onMark={mark}
                 onDrive={() => setDrive(true)}
@@ -578,6 +584,7 @@ export function App() {
                 now={now.current}
                 rate={rate}
                 onStart={startLive}
+                starting={starting}
                 onStop={stopLive}
                 onMark={mark}
                 onDrive={() => setDrive(true)}
@@ -597,6 +604,7 @@ export function App() {
                 keyMark={keyMark}
                 onMark={mark}
                 onStart={startLive}
+                starting={starting}
                 onStop={stopLive}
                 onClose={() => setDrive(false)}
               />
