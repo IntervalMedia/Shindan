@@ -739,10 +739,14 @@ fn run_consult_live<L: Link>(
     if let Some(e) = start_err {
         applog::write(&format!("Consult II{unit} live data: {}", e.message));
         let _ = reply.send(Err(e));
-    } else if let Some(live) = session {
+    } else if let Some(mut live) = session {
         let start = Instant::now();
         let mut written = 0usize;
         let mut active = cids.clone();
+        // Since 0.28.0 live data reconnects (docs/protocol.md §11.12): a bad answer to a CID of a
+        // list read many times on the car is most likely a glitch on the line while driving. The
+        // session is opened again (with the ID check); too many glitches in a row stop the run.
+        let mut glitches: Vec<Instant> = Vec::new();
         'run: loop {
             if active.is_empty() {
                 break 'run;
@@ -770,24 +774,41 @@ fn run_consult_live<L: Link>(
                         }
                         active.retain(|&c| c != cid);
                     }
-                    Ok(other) => {
+                    other => {
                         if let Some(w) = csv.as_mut() {
-                            let why = match other {
-                                consult::Reply::Failed(_) => "failed",
-                                _ => "no answer",
+                            let why = match &other {
+                                Ok(consult::Reply::Failed(_)) => "failed",
+                                Ok(_) => "no answer",
+                                Err(_) => "line error",
                             };
                             let _ = writeln!(w, "{t};{cid:04X};;{why}");
                             written += 1;
                         }
-                        error = Some(ui_error(
-                            "consult-abort",
-                            format!("the {} gave no valid answer to CID {cid:04X}", unit_name(ecu)),
-                        ));
-                        break 'run;
-                    }
-                    Err(e) => {
-                        error = Some(e.into());
-                        break 'run;
+                        let now = Instant::now();
+                        glitches.retain(|g| now.duration_since(*g) < LIVE_GLITCH_WINDOW);
+                        glitches.push(now);
+                        let what = format!("the {} gave no valid answer to CID {cid:04X}", unit_name(ecu));
+                        if glitches.len() > LIVE_GLITCHES {
+                            error = Some(ui_error(
+                                "consult-live-abort",
+                                format!("{what}; {LIVE_GLITCHES} reconnects within a minute already"),
+                            ));
+                            break 'run;
+                        }
+                        applog::write(&format!("Consult II{unit} live data: {what}; reconnecting"));
+                        match reopen_live(client, ctx, ecu) {
+                            Some(l) => {
+                                applog::write(&format!("Consult II{unit} live data: reconnected"));
+                                live = l;
+                            }
+                            None => {
+                                error = Some(ui_error(
+                                    "consult-live-abort",
+                                    format!("{what}; reconnecting failed"),
+                                ));
+                                break 'run;
+                            }
+                        }
                     }
                 }
             }
@@ -812,15 +833,7 @@ fn run_consult_live<L: Link>(
                 .unwrap_or_default()
         ));
     }
-    // After an abort nothing is sent: the connection ends, the user connects again.
-    if error.is_some() {
-        applog::write("Consult II live data: aborted; the connection is closed and nothing more is sent");
-        let _ = ctx
-            .app
-            .emit("consult-live-ended", ConsultLiveEnded { file, error });
-        return true;
-    }
-    // OBD again, as after a probe.
+    // OBD again, as after a probe, also after a stopped run (since 0.28.0).
     let mut back = false;
     for _ in 0..3 {
         if client
@@ -839,7 +852,24 @@ fn run_consult_live<L: Link>(
     let _ = ctx
         .app
         .emit("consult-live-ended", ConsultLiveEnded { file, error });
-    false
+    !back
+}
+
+/// Live data: how many reconnects a minute before a run stops.
+const LIVE_GLITCHES: usize = 5;
+const LIVE_GLITCH_WINDOW: Duration = Duration::from_secs(60);
+
+/// Opens the live session again after a bad answer: no `82` on a session that may be gone, then the
+/// same wake-up and ID check as at the start, three tries.
+fn reopen_live<L: Link>(client: &mut Client<L>, ctx: &Context, ecu: u8) -> Option<consult::Live> {
+    for _ in 0..3 {
+        client.bus_mut().close();
+        client.bus_mut().link_mut().sleep(consult::SESSION_END);
+        if let Ok(Some(l)) = consult::open_live(client.bus_mut(), ctx.wake, ecu) {
+            return Some(l);
+        }
+    }
+    None
 }
 
 /// CVN once more (O-9): SAE J1979 lets an ECU take a while to compute it, and a tester ask again

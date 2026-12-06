@@ -338,3 +338,11 @@ to 0 while braking. `1209` `3C00` above town speed, `1E00`/`0A00` near a stop.
 pending** (knock sensor 1 circuit low, bank 1); mode 06 TID `30` CID `8B` 0 against a minimum of 6,
 the only result outside its limit. No codes on 2026-12-05.
 
+**Added after talking it over.** The speed shown by `1101` matched GPS during the drive. The owner
+turned right first and left later: after correcting each wheel value for the acceleration within its
+read cycle (the four are read one after another), the low-speed turns put `1203`/`1205` outside in
+the first turn and `1202`/`1204` outside in the later one, and the front value above the rear on each
+side in most turns: `1202` front right, `1203` front left, `1204` rear right, `1205` rear left (the
+order the ABS sources give for its wheel rpm, FR, FL, RR, RL). The TCM position indicators 4/3/2/1
+stayed 0 because the gears did not change in manual mode at low speed; they stay unchecked.
+

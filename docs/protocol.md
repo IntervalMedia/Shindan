@@ -484,6 +484,13 @@ After the request-safety review of 2026-12-04 (`docs/DIARY.md`): a read can rest
   5 per run) is gone.
 - **Live data (C-10)** reads only after `1A 81` names an ECU the list is verified on (`1CG071`); a
   refused CID is dropped from the run; the first silence ends it as above.
+- **Since 0.28.0 live data (C-10, C-14, C-15) reconnects instead.** Its lists were read hundreds of
+  times on the car; the one bad answer seen while driving (TCM, 2026-12-06) was a glitch, and the
+  next runs had none. After a silence or invalid answer the session is opened again without `82`
+  (pause, wake-up, `1A 81` ID check), up to three tries; more than five reconnects within a minute,
+  or a failed one, stop the run, and the program returns to OBD-II. The gap is recorded in the CSV.
+  Probes (C-11…C-13 and research sweeps) keep the strict rule above: there a silence may mean a
+  request restarted the ECU.
 - **Every probe** needs zero engine speed (two OBD bytes, any raw value above 0 counts as turning); the
   other units also zero speed (exactly one byte).
 - **Normal mode** sends only: `1A 81` and `21 00`…`21 05 04 01` (the short probe; those six answered

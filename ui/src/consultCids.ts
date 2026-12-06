@@ -23,6 +23,8 @@ export interface CidInfo {
   /// 13xx: two bytes, A = states and B = which bits the ECM supports (b0 = LSB); names of the bits
   /// by number. Unnamed supported bits are shown by number.
   switches?: Record<number, string>;
+  /// Data Monitor name, when `name` is a readable one in the interface language (cidLabels.ts).
+  dm?: string;
   /// Bits seen change with the matching action on this car (docs/DIARY.md, 2026-12-05): 1 = on.
   seen?: number[];
 }
@@ -195,8 +197,9 @@ const cand = (cid: number, name: string, unit: string, decode: (d: number[]) => 
 const rpm32 = (d: number[]) => a(d) * 32;
 const amps = (d: number[]) => (a(d) * 0.65) / 128;
 const TCM_NAMED: CidInfo[] = [
-  cand(0x1101, "VHCL/S SE·A/T", "km/h", a),
-  cand(0x1102, "VHCL/S SE·MTR", "km/h", a),
+  // Checked 2026-12-06: matched GPS while driving.
+  { ...cand(0x1101, "VHCL/S SE·A/T", "km/h", a, 0, "= GPS"), status: "checked" },
+  { ...cand(0x1102, "VHCL/S SE·MTR", "km/h", a, 0, "= GPS"), status: "checked" },
   // Checked 2026-12-06 driving: equal in 4th, ratio 1104/1103 = 2.24, 1.48, 1.00, 0.83 in 2nd–5th.
   { ...cand(0x1103, "OUTPUT REV", "rpm", rpm32, 0, "= 1104 in 4th"), status: "checked" },
   { ...cand(0x1104, "TURBINE REV", "rpm", rpm32, 0, "= 1103 in 4th"), status: "checked" },
@@ -230,10 +233,19 @@ const TCM_NAMED: CidInfo[] = [
   { cid: 0x111d, name: "C/V CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111e, name: "C/V CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111f, name: "C/V CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
-  // 1121–112E carry the bytes of 1101–110E (2026-12-06): published names do not apply.
-  ...[0x1121, 0x1122, 0x1123, 0x1124, 0x1125, 0x1126, 0x1127, 0x1128, 0x1129, 0x112a].map(
+  // 1121–112E carry the bytes of 1101–110E (2026-12-06): published names do not apply. Where the
+  // copy was seen, it gets the original's formula; 112B–112E are added after the list.
+  ...[0x1121, 0x1122, 0x1123, 0x1125, 0x1129, 0x112a].map(
     (cid): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", hex: true, ref: `= ${hexCid(cid - 0x20)}?` }),
   ),
+  cand(0x1124, "1124", "rpm", rpm32, 0, "= 1104"),
+  cand(0x1126, "1126", "rpm", rpm32, 0, "= 1106"),
+  cand(0x1127, "1127", "rpm", rpm32, 0, "= 1107"),
+  cand(0x1128, "1128", "rpm", (d) => (a(d) > 127 ? a(d) - 256 : a(d)) * 2, 0, "= 1108"),
+  cand(0x112b, "112B", "°C", (d) => a(d) - 40, 0, "= 110B"),
+  cand(0x112c, "112C", "°C", (d) => a(d) - 40, 0, "= 110C"),
+  cand(0x112d, "112D", "V", (d) => a(d) * 0.02, 2, "= 110D"),
+  cand(0x112e, "112E", "V", (d) => a(d) * 0.02, 2, "= 110E"),
   // Published as VEHICLE SPEED; on the FX35 it moves with the gear ratio (= 111C when steady).
   { cid: 0x113c, name: "113C", unit: "", status: "raw", hex: true, ref: "≈ 111C" },
   // b0–b3 change with the selector (2026-12-06): P 0, R b0 b3, N b0 b1, D b0–b3; names unknown.
@@ -251,7 +263,8 @@ const TCM_NAMED: CidInfo[] = [
   cand(0x1310, "MANU GR POSI", "", a),
 ];
 // AWD 1202–1205: zero standing, rise together with speed and part in turns (2026-12-06); TF-45 lists
-// four wheel speeds in km/h. The scale (U16 / 256) is a lead from the car's range, not checked.
+// four wheel speeds in km/h. Turns give 1202 front right, 1203 front left, 1204 rear right, 1205
+// rear left (the ABS order FR, FL, RR, RL too). The scale (U16 / 256) is a lead, not checked.
 const wheel = (cid: number, n: number): CidInfo => cand(cid, `Wheel speed ${n}?`, "km/h", (d) => u16(d) / 256, 1, "TF-45");
 const AWD_NAMED: CidInfo[] = [
   cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45"),

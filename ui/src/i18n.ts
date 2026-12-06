@@ -74,6 +74,7 @@ const ru = {
     "engine-running": "Номера параметров читаются только при заглушенном двигателе: зажигание включено, мотор не работает.",
     "cid-range": "Этого номера параметра нет в списке",
     "not-standing": "Только когда машина стоит, двигатель заглушен, зажигание включено.",
+    "consult-live-abort": "Блок несколько раз подряд не дал правильного ответа, переподключение не помогло. Чтение остановлено, программа вернулась в OBD-II.",
     "consult-abort": "Блок не дал правильного ответа — возможно, перезагрузился. Чтение остановлено, больше ничего не отправлено, связь закрыта. Прежде чем подключаться снова, выключите зажигание на 10 с.",
     internal: "Внутренняя ошибка",
   } as Record<string, string>,
@@ -413,7 +414,7 @@ const ru = {
     unit: "Блок:",
     unitName: { ecm: "двигатель", tcm: "коробка передач", awd: "полный привод" },
     unitHint:
-      "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. При первом же неправильном ответе чтение остановится и связь закроется — на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
+      "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. Если блок ответит неправильно, программа переподключится сама; на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
     presetName: {
       all: "все",
       tcmTemp: "ATF и напряжение",
@@ -620,7 +621,7 @@ const ru = {
     finish: "Закончить",
     abort: "Прервать",
   },
-  units: { rpm: "об/мин", "km/h": "км/ч", "g/s": "г/с", kPa: "кПа", s: "с", km: "км", V: "В" } as Record<string, string>,
+  units: { rpm: "об/мин", "km/h": "км/ч", "g/s": "г/с", kPa: "кПа", s: "с", km: "км", V: "В", A: "А", ms: "мс" } as Record<string, string>,
 };
 
 export type Dict = typeof ru;
@@ -694,6 +695,7 @@ const en: Dict = {
     "engine-running": "Parameter numbers are read only with the engine stopped: ignition on, engine off.",
     "cid-range": "This parameter number is not on the list",
     "not-standing": "Only with the car standing, engine off, ignition on.",
+    "consult-live-abort": "The ECU gave no valid answer several times and reconnecting did not help. Reading stopped; the program is back in OBD-II.",
     "consult-abort": "The ECU gave no valid answer; it may have restarted. Reading stopped, nothing more was sent, the connection is closed. Switch the ignition off for 10 s before connecting again.",
     internal: "Internal error",
   },
@@ -1032,7 +1034,7 @@ const en: Dict = {
     unit: "ECU:",
     unitName: { ecm: "engine", tcm: "transmission", awd: "AWD" },
     unitHint:
-      "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. At the first invalid answer reading stops and the connection closes; the car is not affected. If a warning lamp lights, stop reading.",
+      "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. If the ECU answers wrongly, the program reconnects by itself; the car is not affected. If a warning lamp lights, stop reading.",
     presetName: {
       all: "all",
       tcmTemp: "ATF and voltage",

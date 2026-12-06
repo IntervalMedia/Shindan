@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
 import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, UNIT_CIDS, unitPresets, type CidInfo, type Unit } from "./consultCids";
 import { OFFSETS, StallWatch, valueAt, type StallEvent } from "./stall";
-import type { Dict } from "./i18n";
+import { unitName, type Dict, type Lang } from "./i18n";
+import { localize } from "./cidLabels";
 
 interface Props {
   t: Dict;
+  lang: Lang;
   /// Research mode: the transmission and AWD ECUs can be read too (C-14).
   research: boolean;
   onError(e: UiError | null): void;
@@ -42,7 +44,7 @@ function decimal(d: number[]): string {
   return u > 0x7fff ? `= ${u} / ${u - 0x10000}` : `= ${u}`;
 }
 
-export function ConsultLive({ t, research, onError, onRunning }: Props) {
+export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
   const C = t.consultLive;
   const [unit, setUnit] = useState<Unit>("ecm");
   const [selections, setSelections] = useState<Record<Unit, number[]>>(() => ({
@@ -51,7 +53,7 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
     awd: UNIT_CIDS.awd.map((c) => c.cid),
   }));
   const selected = selections[unit];
-  const list = UNIT_CIDS[unit];
+  const list = useMemo(() => localize(UNIT_CIDS[unit], unit, lang), [unit, lang]);
   const [running, setRunning] = useState(false);
   // Samples count only while this view's own run is on, and the stall watch only for the engine.
   const runningRef = useRef(false);
@@ -198,7 +200,7 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
           return (
             <div key={c.cid} className={`tile cid-${c.status}${c.switches ? " switch-tile" : ""}`}>
               <div className="tile-head">
-                <span className="tile-name" title={c.ref ? `${c.name} — ${c.ref}` : c.name}>
+                <span className="tile-name" title={[c.name, c.dm, c.ref].filter(Boolean).join(" — ")}>
                   {c.name}
                 </span>
                 {!confirmed(c) && <span className="tag">{C.status[c.status]}</span>}
@@ -208,11 +210,12 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
               ) : (
                 <span className="tile-value">
                   <b className={`num${c.hex ? " bits" : ""}`}>{s && !old ? value(c, s.data) : "—"}</b>
-                  {c.unit && <small>{c.unit}</small>}
+                  {c.unit && <small>{unitName(t, c.unit)}</small>}
                 </span>
               )}
               <span className="tile-ref num" title={c.ref}>
                 {c.hex && c.name === hexCid(c.cid) ? (s ? decimal(s.data) : "—") : `${hexCid(c.cid)}: ${s ? hexBytes(s.data) : "—"}`}
+                {c.dm ? ` · ${c.dm}` : ""}
                 {c.ref ? ` · ${c.ref}` : ""}
               </span>
             </div>
@@ -224,7 +227,7 @@ export function ConsultLive({ t, research, onError, onRunning }: Props) {
         <div className="stalls">
           <h3>{C.stall.title}</h3>
           {events.map((e) => (
-            <StallView key={e.at.getTime()} e={e} t={t} />
+            <StallView key={e.at.getTime()} e={e} t={t} lang={lang} />
           ))}
           <p className="fine">{C.stall.note}</p>
         </div>
@@ -299,9 +302,9 @@ function stallCsv(e: StallEvent): string {
   return lines.join("\r\n") + "\r\n";
 }
 
-function StallView({ e, t }: { e: StallEvent; t: Dict }) {
+function StallView({ e, t, lang }: { e: StallEvent; t: Dict; lang: Lang }) {
   const S = t.consultLive.stall;
-  const cids = LIVE_CIDS.filter((c) => e.samples.some((s) => s.cid === c.cid));
+  const cids = localize(LIVE_CIDS, "ecm", lang).filter((c) => e.samples.some((s) => s.cid === c.cid));
   const cell = (c: CidInfo, off: number) => {
     const s = valueAt(e, c.cid, e.t + off);
     if (!s) return "—";
@@ -327,7 +330,7 @@ function StallView({ e, t }: { e: StallEvent; t: Dict }) {
           {cids.map((c) => (
             <tr key={c.cid}>
               <td>
-                {c.name} <small className="muted">{c.unit}</small>
+                {c.name} <small className="muted">{unitName(t, c.unit)}</small>
               </td>
               {OFFSETS.map((o) => (
                 <td key={o} className="num">

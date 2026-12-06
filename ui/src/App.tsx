@@ -521,7 +521,7 @@ export function App() {
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
             {tab === "consult" && <Consult t={t} live={live || consultLive} research={research} onResearch={setResearch} onError={setError} />}
-            {tab === "consultLive" && <ConsultLive t={t} research={research} onError={setError} onRunning={setConsultLive} />}
+            {tab === "consultLive" && <ConsultLive t={t} lang={lang} research={research} onError={setError} onRunning={setConsultLive} />}
             {tab === "tests" && <Tests t={t} lang={lang} live={live} info={tests} onInfo={setTests} onError={setError} />}
             {tab === "analysis" && (
               <div className="panel">
