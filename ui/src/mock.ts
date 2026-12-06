@@ -275,6 +275,11 @@ export const mockBackend: Backend = {
       ? { file: "2026-12-01 12-10-00 CIDs.txt", kind, answered: true, ecuId: "SIM01", localIds: 0, listed: 2, cids: 2, end, lastCid, restarts: [] }
       : { file: "2026-12-01 12-05-00.txt", kind, answered: true, ecuId: "SIM01", localIds: 3, listed: 0, cids: 0, end, lastCid, restarts: [] };
   },
+  consultCodes: async (unit) => {
+    await wait(1200);
+    const codes = unit === "ecm" ? [{ code: "P0327", bytes: "03 27 00" }] : unit === "tcm" ? [{ code: "P1701", bytes: "17 01 00" }] : [];
+    return { unit, answered: true, refused: null, raw: "E3 ...", codes, obd: unit === "ecm" ? ["P0327 (pending)"] : [], report: `2026-12-06 21-40-00 ${unit.toUpperCase()} codes.txt` };
+  },
   consultStop: async () => {
     mockProbeStop = true;
   },

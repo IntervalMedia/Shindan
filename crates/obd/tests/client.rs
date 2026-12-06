@@ -987,3 +987,59 @@ fn a_silent_unit_gets_two_wake_ups_from_fc_and_nothing_else() {
         .expect("open")
         .is_none());
 }
+
+#[test]
+fn a3_reads_codes_and_sends_nothing_else() {
+    let (mut client, _) = Client::connect(
+        SimEcu::new(SimConfig::demo()),
+        &ALL,
+        Wake::Break,
+        Timing::default(),
+    )
+    .expect("connect");
+    let before = client.link_mut().received.len();
+    let c = consult::read_codes(client.bus_mut(), Wake::Break, consult::ECM).expect("codes");
+    assert_eq!(c.end, consult::End::Complete);
+    assert_eq!(c.list, Some((1, vec![vec![0x03, 0x27, 0x00]])));
+    assert_eq!(consult::dtc_text(0x03, 0x27), "P0327");
+    let sent: Vec<Vec<u8>> = client.link_mut().received[before..]
+        .iter()
+        .map(|p| p.to_vec())
+        .collect();
+    for p in &sent {
+        assert!(
+            matches!(p.as_slice(), [0x81] | [0x1A, 0x81] | [0xA3] | [0x82]),
+            "unexpected request {p:02X?}"
+        );
+    }
+    assert_eq!(sent.iter().filter(|p| p.as_slice() == [0xA3]).count(), 1);
+    assert_eq!(sent.last().map(Vec::as_slice), Some(&[0x82][..]));
+}
+
+#[test]
+fn a3_needs_the_known_id_and_stops_on_silence() {
+    // The TCM's ID at the AWD address: refused before A3.
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::AWD);
+    c.ecu_id = "CL101".into();
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    assert!(consult::read_codes(client.bus_mut(), Wake::Break, consult::AWD).is_err());
+    assert!(!client.link_mut().received[before..].iter().any(|p| p[0] == 0xA3));
+
+    // A unit that does not answer A3: nothing after it, not even 82.
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::TCM);
+    c.ecu_id = "CL101".into();
+    c.codes = None;
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let r = consult::read_codes(client.bus_mut(), Wake::Break, consult::TCM).expect("codes");
+    assert!(matches!(r.end, consult::End::EcuSilent(_)), "{:?}", r.end);
+    let sent = &client.link_mut().received[before..];
+    assert_eq!(sent.last().map(|p| p.to_vec()), Some(vec![0xA3]), "{sent:02X?}");
+}

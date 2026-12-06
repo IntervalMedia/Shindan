@@ -63,6 +63,8 @@ pub struct ConsultSim {
     pub restarts_at: Option<u16>,
     /// Physical address the Consult II side answers; the OBD address if `None`.
     pub address: Option<u8>,
+    /// Answer to `A3` after `E3` (count and records); no answer if `None`.
+    pub codes: Option<Vec<u8>>,
 }
 
 impl SimConfig {
@@ -99,6 +101,8 @@ impl SimConfig {
                 cids: [0x1101, 0x130D].into_iter().collect(),
                 restarts_at: None,
                 address: None,
+                // As a pending P0327 might look: one code, a third byte of unknown meaning.
+                codes: Some(vec![0x01, 0x03, 0x27, 0x00]),
             }),
             refuse_clear: false,
             // Made up. TID 07 (EVAP very small leak, max) over its limit, like the pending code;
@@ -662,6 +666,14 @@ impl SimEcu {
             return vec![];
         };
         match *payload {
+            [0xA3] => match &c.codes {
+                Some(codes) => {
+                    let mut m = vec![0xE3];
+                    m.extend(codes);
+                    vec![m]
+                }
+                None => Vec::new(),
+            },
             [0x1A, 0x81] => {
                 // As the FX35 ECM: `5A` and the characters, no echo of `81`.
                 let mut m = vec![0x5A];

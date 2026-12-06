@@ -641,6 +641,16 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Resul
     let Some((ids, _)) = live_list(ecu) else {
         return Err(Error::Framing(format!("no live list for ECU {ecu:02X}")));
     };
+    open_verified(bus, wake, ecu, ids)
+}
+
+/// Wakes `ecu` and checks that `1A 81` names one of `ids`; otherwise `82`, close, error.
+fn open_verified<L: Link>(
+    bus: &mut Bus<L>,
+    wake: Wake,
+    ecu: u8,
+    ids: &[&str],
+) -> kline::Result<Option<Live>> {
     if bus.session().is_some() {
         bus.close();
         bus.link_mut().sleep(SESSION_END);
@@ -660,7 +670,7 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Resul
                     let _ = exchange(bus, &ConsultRequest::Stop.payload(), ecu);
                     bus.close();
                     return Err(Error::Framing(format!(
-                        "ECU ID {} is not one the live list is verified on",
+                        "ECU ID {} is not one this request is verified on",
                         id.as_deref().unwrap_or("?")
                     )));
                 }
@@ -675,6 +685,104 @@ pub fn open_live<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Resul
         }
     }
     Ok(None)
+}
+
+/// C-16 (since 0.30.0, research mode): Nissan's own request for an ECU's fault codes, `A3` alone.
+/// Captured on two Nissan engine ECUs (`E3`, count, records); never sent with anything else.
+pub const READ_CODES: [u8; 1] = [0xA3];
+
+/// C-16: the only extra request it may send.
+pub fn is_allowed_codes(payload: &[u8]) -> bool {
+    payload == READ_CODES
+}
+
+/// C-16: the ECUs whose codes may be read, with the ID (`1A 81`) each was seen with on the FX35.
+pub fn codes_ids(ecu: u8) -> Option<&'static [&'static str]> {
+    match ecu {
+        ECM => Some(&VERIFIED_ECM_IDS),
+        TCM => Some(&["CL101"]),
+        AWD | ABS => Some(&["CG100"]),
+        _ => None,
+    }
+}
+
+/// What one `A3` gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Codes {
+    pub ecu: u8,
+    /// `None`: the ECU did not wake.
+    pub tester: Option<u8>,
+    /// The answer to `A3`, as received (the whole data for a positive one).
+    pub reply: Option<Reply>,
+    /// Count and records when the answer splits evenly into 2- or 3-byte records.
+    pub list: Option<(u8, Vec<Vec<u8>>)>,
+    pub end: End,
+}
+
+/// `E3` data after the service byte: count, then records of one size, 2 or 3 bytes (both sizes are
+/// seen on Nissan units). Anything else: `None`, the bytes stay raw.
+pub fn split_codes(d: &[u8]) -> Option<(u8, Vec<Vec<u8>>)> {
+    let (&n, rest) = d.split_first()?;
+    if n == 0 {
+        return rest.is_empty().then(|| (0, Vec::new()));
+    }
+    let n_us = usize::from(n);
+    if rest.is_empty() || rest.len() % n_us != 0 {
+        return None;
+    }
+    let size = rest.len() / n_us;
+    (2..=3)
+        .contains(&size)
+        .then(|| (n, rest.chunks(size).map(<[u8]>::to_vec).collect()))
+}
+
+/// SAE J2012 text of a two-byte code: `03 27` → `P0327`, `51 03` → `C1103`.
+pub fn dtc_text(hi: u8, lo: u8) -> String {
+    let letter = ['P', 'C', 'B', 'U'][usize::from(hi >> 6)];
+    format!("{letter}{}{:X}{lo:02X}", (hi >> 4) & 3, hi & 0x0F)
+}
+
+/// C-16: wake `ecu`, check its ID, send `A3` once, `82` on a healthy answer. A silence or an
+/// answer that does not fit ends it without anything more (the probe rule).
+pub fn read_codes<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Result<Codes> {
+    let Some(ids) = codes_ids(ecu) else {
+        return Err(Error::Framing(format!("no fault-code read for ECU {ecu:02X}")));
+    };
+    let mut out = Codes {
+        ecu,
+        tester: None,
+        reply: None,
+        list: None,
+        end: End::Complete,
+    };
+    let Some(live) = open_verified(bus, wake, ecu, ids)? else {
+        return Ok(out);
+    };
+    out.tester = Some(live.tester);
+    if !is_allowed_codes(&READ_CODES) {
+        return Err(Error::Framing("A3 refused by the allow-list".into()));
+    }
+    let reply = match exchange(bus, &READ_CODES, ecu) {
+        Ok(r) => r,
+        Err(e) => {
+            out.end = End::PortError(e.to_string());
+            bus.close();
+            return Ok(out);
+        }
+    };
+    match &reply {
+        Reply::Positive(d) => {
+            out.list = split_codes(&d[1..]);
+            close_live(bus, &live, true);
+        }
+        Reply::Negative(_) => close_live(bus, &live, true),
+        Reply::Silent | Reply::Failed(_) => {
+            out.end = End::EcuSilent(READ_CODES.to_vec());
+            bus.close();
+        }
+    }
+    out.reply = Some(reply);
+    Ok(out)
 }
 
 /// The printable characters after `5A` in an answer to `1A 81`.
@@ -816,6 +924,44 @@ mod tests {
         for c in [0x1301, 0x1306, 0x1311, 0x140E, 0x140F, 0x1420] {
             assert!(!LIVE_CIDS.contains(&c), "{c:04X}");
         }
+    }
+
+    #[test]
+    fn a3_is_the_only_code_request_and_no_other_list_lets_it_through() {
+        assert!(is_allowed_codes(&[0xA3]));
+        for p in [
+            &[0xA3, 0x00][..],
+            &[0x14],
+            &[0x14, 0xFF, 0x00],
+            &[0x17],
+            &[0x18, 0x00],
+            &[0x13],
+            &[0x04],
+        ] {
+            assert!(!is_allowed_codes(p), "{p:02X?}");
+        }
+        assert!(!is_allowed(&[0xA3]) && !is_allowed_unit(&[0xA3]));
+        assert!(codes_ids(0x30).is_none());
+    }
+
+    #[test]
+    fn code_records_split_only_when_they_fit() {
+        assert_eq!(split_codes(&[0x00]), Some((0, vec![])));
+        assert_eq!(
+            split_codes(&[0x01, 0x05, 0x07, 0xF5]),
+            Some((1, vec![vec![0x05, 0x07, 0xF5]]))
+        );
+        assert_eq!(
+            split_codes(&[0x03, 0xA0, 0x83, 0xA0, 0x82, 0xA0, 0x81]).map(|(n, r)| (n, r.len())),
+            Some((3, 3))
+        );
+        assert_eq!(split_codes(&[0x02, 0x01, 0x02, 0x03]), None);
+        assert_eq!(split_codes(&[0x00, 0x01]), None);
+        assert_eq!(split_codes(&[]), None);
+        assert_eq!(dtc_text(0x03, 0x27), "P0327");
+        assert_eq!(dtc_text(0x51, 0x03), "C1103");
+        assert_eq!(dtc_text(0xD0, 0x00), "U1000");
+        assert_eq!(dtc_text(0x17, 0x10), "P1710");
     }
 
     #[test]

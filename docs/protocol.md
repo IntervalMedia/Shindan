@@ -597,9 +597,9 @@ Shown as candidates since 0.29.0; none checked on the car.
   headlamp-leveling unit (2-byte records), so the record size varies by unit. A commercial tool
   (hobDrive 1.6.8/1.6.15) lists "Nissan ABS DTC (KWP)" and "Infiniti AT S50"; no bytes published.
 
-### 11.18 C-16 (proposed, not implemented): reading fault codes with `A3`
+### 11.18 C-16: reading fault codes with `A3`
 
-Awaiting the owner's decision. Research mode only, ignition on, engine off, car standing (the probe
+**Approved 2026-12-06, since 0.30.0.** Research mode only, ignition on, engine off, car standing (the probe
 gates), probe rules (stop at the first anomaly, no retry).
 
 | # | Bytes | Rule |

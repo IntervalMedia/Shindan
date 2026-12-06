@@ -28,6 +28,7 @@ fn main() {
             files::load_recording,
             session::clear_codes,
             session::consult_probe,
+            session::consult_codes,
             session::consult_stop,
             session::read_tests,
             session::read_cvn,

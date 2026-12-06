@@ -151,6 +151,17 @@ export interface ClearInfo {
   codes: CodesInfo | null;
 }
 
+/// C-16: one ECU's own fault codes read with `A3`.
+export interface UnitCodes {
+  unit: string;
+  answered: boolean;
+  refused: number | null;
+  raw: string | null;
+  codes: { code: string; bytes: string }[] | null;
+  obd: string[];
+  report: string;
+}
+
 export interface ProbeInfo {
   file: string;
   answered: boolean;
@@ -215,6 +226,8 @@ export interface Backend {
   consultProbe(kind: ProbeInfo["kind"]): Promise<ProbeInfo>;
   /// Stop button of the probe: it ends after the request in flight, the report is kept.
   consultStop(): Promise<void>;
+  /// C-16 (research mode): fault codes of one ECU with `A3`.
+  consultCodes(unit: "ecm" | "tcm" | "awd" | "abs"): Promise<UnitCodes>;
   onProbeProgress(f: (p: { done: number; total: number }) => void): () => void;
   startLive(pids: number[], record: boolean): Promise<string | null>;
   stopLive(): Promise<string | null>;
@@ -266,6 +279,7 @@ const tauriBackend: Backend = {
   saveFile: (kind, name, content, open) => invoke("save_file", { kind, name, content, open }),
   consultProbe: (kind) => invoke("consult_probe", { kind }),
   consultStop: () => invoke("consult_stop"),
+  consultCodes: (unit) => invoke("consult_codes", { unit }),
   onProbeProgress: (f) => sub("probe-progress", f),
   startLive: (pids, record) => invoke("start_live", { options: { pids, record } }),
   stopLive: () => invoke("stop_live"),

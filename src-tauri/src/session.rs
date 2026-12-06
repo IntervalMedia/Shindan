@@ -93,6 +93,8 @@ enum Cmd {
     Mark(String, Sender<CmdResult<u64>>),
     ClearCodes(Sender<CmdResult<ClearInfo>>),
     Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
+    /// C-16: fault codes of one ECU with `A3`.
+    ConsultCodes(u8, Sender<CmdResult<UnitCodes>>),
     Tests(Sender<CmdResult<TestsInfo>>),
     Cvn(Sender<CmdResult<Vec<String>>>),
     /// ECU address, CIDs, record.
@@ -1142,6 +1144,189 @@ pub async fn consult_probe(state: State<'_, AppState>, kind: String) -> CmdResul
     ask(state, move |reply| Cmd::Probe(kind, reply)).await?
 }
 
+/// C-16 (research mode in the interface): one ECU's own fault codes with `A3`.
+#[tauri::command]
+pub async fn consult_codes(state: State<'_, AppState>, unit: String) -> CmdResult<UnitCodes> {
+    let ecu = match unit.as_str() {
+        "ecm" => consult::ECM,
+        "tcm" => consult::TCM,
+        "awd" => consult::AWD,
+        "abs" => consult::ABS,
+        other => return Err(ui_error("internal", format!("unknown unit {other}"))),
+    };
+    ask(state, move |reply| Cmd::ConsultCodes(ecu, reply)).await?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitCode {
+    /// SAE J2012 text of the first two bytes.
+    code: String,
+    /// The whole record as received.
+    bytes: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitCodes {
+    unit: String,
+    answered: bool,
+    /// `7F A3 xx`: the code.
+    refused: Option<u8>,
+    /// The answer to `A3` as received.
+    raw: Option<String>,
+    /// `None`: the answer did not split into records.
+    codes: Option<Vec<UnitCode>>,
+    /// For the ECM: what OBD said just before, to compare.
+    obd: Vec<String>,
+    report: String,
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
+}
+
+/// C-16 with the probe gates (engine stopped, car standing) and the probe rule: after a silence
+/// nothing more is sent and the connection ends.
+fn run_codes<L: Link>(client: &mut Client<L>, ctx: &Context, ecu: u8) -> (CmdResult<UnitCodes>, bool) {
+    match engine_rpm(client, ctx) {
+        Some(0) => {}
+        Some(r) => return (Err(ui_error("engine-running", format!("{r} rpm"))), false),
+        None => return (Err(ui_error("engine-running", "no rpm from OBD")), false),
+    }
+    match vehicle_speed(client, ctx) {
+        Some(0) => {}
+        Some(v) => return (Err(ui_error("not-standing", format!("{v} km/h"))), false),
+        None => return (Err(ui_error("not-standing", "no speed from OBD")), false),
+    }
+    let name = unit_name(ecu);
+    // The ECM's codes over OBD first: what A3 should match.
+    let mut obd = Vec::new();
+    if ecu == consult::ECM {
+        for (pending, label) in [(false, "confirmed"), (true, "pending")] {
+            if let Ok(list) = client.dtcs(pending) {
+                for (a, codes) in list {
+                    if Some(a) == ctx.info.ecu {
+                        obd.extend(codes.iter().map(|c| format!("{} ({label})", c.code())));
+                    }
+                }
+            }
+        }
+    }
+    applog::write(&format!("Consult II {name} codes (A3): start"));
+    let result = consult::read_codes(client.bus_mut(), ctx.wake, ecu);
+    let aborted = match &result {
+        Ok(c) => matches!(c.end, consult::End::EcuSilent(_) | consult::End::PortError(_)),
+        Err(_) => false,
+    };
+    if !aborted {
+        for _ in 0..3 {
+            if client
+                .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
+                .is_ok()
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let c = match result {
+        Ok(c) => c,
+        Err(e) => {
+            applog::write(&format!("Consult II {name} codes: {e}"));
+            return (Err(e.into()), false);
+        }
+    };
+    let (raw, refused) = match &c.reply {
+        Some(consult::Reply::Positive(d)) => (Some(hex(d)), None),
+        Some(consult::Reply::Negative(code)) => (Some(format!("7F A3 {code:02X}")), Some(*code)),
+        Some(consult::Reply::Failed(why)) => (Some(why.clone()), None),
+        Some(consult::Reply::Silent) | None => (None, None),
+    };
+    let codes = c.list.as_ref().map(|(_, records)| {
+        records
+            .iter()
+            .map(|r| UnitCode {
+                code: consult::dtc_text(r[0], r[1]),
+                bytes: hex(r),
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut text = format!(
+        "Shindan {} - Consult II fault codes (A3), {name}\r\nTime: {}\r\n\r\n",
+        env!("CARGO_PKG_VERSION"),
+        Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+    );
+    if ecu == consult::ECM {
+        text.push_str(&format!(
+            "OBD just before: {}\r\n",
+            if obd.is_empty() {
+                "no codes".into()
+            } else {
+                obd.join(", ")
+            }
+        ));
+    }
+    text.push_str(&match c.tester {
+        Some(t) => format!("session: ECU {ecu:02X}, tester {t:02X}\r\n"),
+        None => "session: no answer\r\n".into(),
+    });
+    if let Some(r) = &raw {
+        text.push_str(&format!("A3 -> {r}\r\n"));
+    } else if c.tester.is_some() {
+        text.push_str("A3 -> no answer\r\n");
+    }
+    match &codes {
+        Some(list) if list.is_empty() => text.push_str("codes: none\r\n"),
+        Some(list) => {
+            for u in list {
+                text.push_str(&format!("code: {} ({})\r\n", u.code, u.bytes));
+            }
+        }
+        None if c.reply.is_some() => {
+            text.push_str("codes: the answer did not split into records; kept as is\r\n")
+        }
+        None => {}
+    }
+    text.push_str(&format!("end: {:?}\r\n", c.end));
+    let file = format!("{} {name} codes.txt", Local::now().format("%Y-%m-%d %H-%M-%S"));
+    if let Ok(dir) = files::app_dir(&ctx.app, CONSULT_DIR) {
+        let _ = std::fs::write(dir.join(&file), &text);
+    }
+    applog::write(&format!(
+        "Consult II {name} codes (A3): {}, report {file}",
+        match (&codes, &raw) {
+            (Some(l), _) => format!(
+                "{} code(s){}",
+                l.len(),
+                if l.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ": {}",
+                        l.iter().map(|u| u.code.as_str()).collect::<Vec<_>>().join(" ")
+                    )
+                }
+            ),
+            (None, Some(r)) => format!("answer {r}"),
+            (None, None) if c.tester.is_some() => "no answer to A3".into(),
+            _ => "no answer".into(),
+        }
+    ));
+    (
+        Ok(UnitCodes {
+            unit: name.to_lowercase(),
+            answered: c.tester.is_some(),
+            refused,
+            raw,
+            codes,
+            obd,
+            report: file,
+        }),
+        aborted,
+    )
+}
+
 /// The stop button of the probe: it ends after the request in flight and keeps the report.
 #[tauri::command]
 pub fn consult_stop(state: State<'_, AppState>) {
@@ -1456,6 +1641,9 @@ fn restore<L: Link>(
                 Cmd::Probe(_, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
+                Cmd::ConsultCodes(_, reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
                 Cmd::Tests(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
@@ -1668,6 +1856,20 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 };
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
+            }
+            Some(Cmd::ConsultCodes(ecu, reply)) => {
+                let (r, aborted) = if live.is_some() {
+                    (Err(ui_error("busy", "live data is running")), false)
+                } else {
+                    run_codes(&mut client, &ctx, ecu)
+                };
+                quiet_since = Instant::now();
+                keep_alive_misses = 0;
+                let _ = reply.send(r);
+                if aborted {
+                    end_after_abort(&ctx);
+                    break;
+                }
             }
             Some(Cmd::Probe(kind, reply)) => {
                 let (r, aborted) = if live.is_some() {
