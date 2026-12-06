@@ -1206,7 +1206,7 @@ fn run_codes<L: Link>(client: &mut Client<L>, ctx: &Context, ecu: u8) -> (CmdRes
         for (pending, label) in [(false, "confirmed"), (true, "pending")] {
             if let Ok(list) = client.dtcs(pending) {
                 for (a, codes) in list {
-                    if Some(a) == ctx.info.ecu {
+                    if a == ctx.info.ecu {
                         obd.extend(codes.iter().map(|c| format!("{} ({label})", c.code())));
                     }
                 }
