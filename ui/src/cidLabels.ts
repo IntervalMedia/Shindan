@@ -59,6 +59,24 @@ const ECM: Record<number, L> = {
   0x1221: L("Напряжение ДМРВ на ХХ, нижний предел?", "Idle MAF voltage, lower limit?", "アイドルエアフロ電圧 下限?"),
   0x1222: L("Напряжение ДМРВ на ХХ, верхний предел?", "Idle MAF voltage, upper limit?", "アイドルエアフロ電圧 上限?"),
   0x122a: L("Скорость для круиз-контроля?", "Cruise vehicle speed?", "クルーズ用車速?"),
+  0x1163: bank(2, "Фазы впуска (VVT)", "Intake valve timing (VVT)", "吸気バルブタイミング"),
+  0x120b: L("Текущий код неисправности?", "Current fault code?", "現在の故障コード?"),
+  0x1401: L("Стоп-кадр: код, старший байт", "Freeze frame: code, high byte", "フリーズフレーム：コード上位"),
+  0x1402: L("Стоп-кадр: код, младший байт", "Freeze frame: code, low byte", "フリーズフレーム：コード下位"),
+  0x1403: L("Стоп-кадр: топливная система, ряд 1", "Freeze frame: fuel system, bank 1", "フリーズフレーム：燃料系 バンク1"),
+  0x1404: L("Стоп-кадр: топливная система, ряд 2", "Freeze frame: fuel system, bank 2", "フリーズフレーム：燃料系 バンク2"),
+  0x1405: L("Стоп-кадр: расчётная нагрузка", "Freeze frame: calculated load", "フリーズフレーム：計算負荷値"),
+  0x1406: L("Стоп-кадр: температура ОЖ", "Freeze frame: coolant temperature", "フリーズフレーム：冷却水温"),
+  0x1407: L("Стоп-кадр: долговременная коррекция, ряд 1", "Freeze frame: long-term trim, bank 1", "フリーズフレーム：長期補正 バンク1"),
+  0x1408: L("Стоп-кадр: долговременная коррекция, ряд 2", "Freeze frame: long-term trim, bank 2", "フリーズフレーム：長期補正 バンク2"),
+  0x1409: L("Стоп-кадр: кратковременная коррекция, ряд 1", "Freeze frame: short-term trim, bank 1", "フリーズフレーム：短期補正 バンク1"),
+  0x140a: L("Стоп-кадр: кратковременная коррекция, ряд 2", "Freeze frame: short-term trim, bank 2", "フリーズフレーム：短期補正 バンク2"),
+  0x140b: L("Стоп-кадр: обороты, старшая часть", "Freeze frame: engine speed, high part", "フリーズフレーム：回転数 上位"),
+  0x140c: L("Стоп-кадр: обороты, младшая часть", "Freeze frame: engine speed, low part", "フリーズフレーム：回転数 下位"),
+  0x140d: L("Стоп-кадр: скорость", "Freeze frame: vehicle speed", "フリーズフレーム：車速"),
+  0x1410: L("Стоп-кадр: базовое время впрыска", "Freeze frame: base fuel schedule", "フリーズフレーム：基本噴射時間"),
+  0x1411: L("Стоп-кадр: температура воздуха", "Freeze frame: intake air temperature", "フリーズフレーム：吸気温度"),
+  0x1504: L("Задние лямбда-зонды: диагностика", "Rear O2 sensors: diagnosis", "リアO2センサー：診断"),
   0x1302: L("Выключатели: дроссель, P/N, кондиционер, нагрузки", "Switches: throttle, P/N, A/C, loads", "スイッチ：スロットル、P/N、エアコン、負荷"),
   0x1303: L("Лямбда-зонды: богато / бедно", "O2 sensors: rich / lean", "O2センサー：リッチ／リーン"),
   0x1304: L("Зажигание, вентилятор печки", "Ignition, heater fan", "イグニッション、ヒーターファン"),
@@ -76,6 +94,10 @@ const ECM: Record<number, L> = {
 };
 
 const ECM_BITS: Record<number, Record<number, L>> = {
+  0x1504: {
+    0: L("Ряд 1: диагностика 2 выполнена", "Bank 1: diagnosis 2 done", "バンク1：診断2完了"),
+    1: L("Ряд 2: диагностика 2 выполнена", "Bank 2: diagnosis 2 done", "バンク2：診断2完了"),
+  },
   0x1302: {
     0: L("Педаль газа отпущена", "Throttle closed", "スロットル全閉"),
     1: L("Стартер", "Starter", "スターター"),
@@ -212,7 +234,7 @@ const TCM: Record<number, L> = {
       L(`Выученное значение ${i + 1}?`, `Learned value ${i + 1}?`, `学習値${i + 1}?`),
     ]),
   ),
-  0x1301: L("Датчик положения селектора: контакты", "Range switch contacts", "インヒビタースイッチ接点"),
+  0x1301: L("Датчик P/N: контакты", "Park/neutral switch contacts", "PNPスイッチ接点"),
   0x1302: L("Реле давления ATF", "ATF pressure switches", "ATF圧力スイッチ"),
   0x1303: L("Ручной режим", "Manual mode", "マニュアルモード"),
   0x1304: L("Круиз, тормоз, кнопки", "Cruise, brake, buttons", "クルーズ、ブレーキ、ボタン"),
@@ -286,17 +308,20 @@ const AWD: Record<number, L> = {
   0x110b: L("Момент двигателя?", "Engine torque?", "エンジントルク?"),
   0x110c: L("Момент двигателя, второй?", "Engine torque, second?", "エンジントルク (第2)?"),
   0x1106: L("Напряжение питания?", "Supply voltage?", "電源電圧?"),
-  0x1305: L("Сигналы от ABS/VDC?", "Signals from ABS/VDC?", "ABS/VDCからの信号?"),
-  0x1301: L("Тормоз?", "Brake?", "ブレーキ?"),
+  0x1305: L("Сигналы от ABS/VDC", "Signals from ABS/VDC", "ABS/VDCからの信号"),
+  0x1301: L("Тормоз, реле муфты?", "Brake, coupling relay?", "ブレーキ、カップリングリレー?"),
   0x1302: L("Работа двигателя", "Engine running", "エンジン作動"),
 };
 
 const AWD_BITS: Record<number, Record<number, L>> = {
   0x1305: {
-    3: L("Работает TCS", "TCS active", "TCS作動"),
-    5: L("Работает VDC", "VDC active", "VDC作動"),
+    3: L("Работает ABS или VDC", "ABS or VDC active", "ABSまたはVDC作動"),
+    5: L("Работает ABS или VDC (второй)", "ABS or VDC active (second)", "ABSまたはVDC作動（第2）"),
   },
-  0x1301: { 4: L("Не тормозит", "Not braking", "ブレーキなし") },
+  0x1301: {
+    4: L("Не тормозит", "Not braking", "ブレーキなし"),
+    5: L("Реле муфты включено", "Coupling relay on", "カップリングリレーON"),
+  },
   0x1302: {
     2: L("Двигатель стоит", "Engine stopped", "エンジン停止"),
     3: L("Двигатель работает", "Engine running", "エンジン作動"),

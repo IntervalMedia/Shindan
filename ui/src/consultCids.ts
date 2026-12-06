@@ -35,6 +35,36 @@ const a = (d: number[]) => (d.length >= 1 ? d[0] : NaN);
 const s8 = (d: number[]) => (a(d) > 127 ? a(d) - 256 : a(d));
 const raw = (cid: number, name: string, ref?: string): CidInfo => ({ cid, name, unit: "", status: "raw", ref });
 const stored = (cid: number): CidInfo => ({ cid, name: hexCid(cid), unit: "", status: "raw", hex: true, ref: "freeze frame?" });
+/// Freeze frame (research of 2026-12-06: a public K-line definition for the Nissan ECM at address 10
+/// and a Note engine capture; EC-72…73). Not checked on the FX35: all 00 while no code is stored.
+const ffRef = "freeze frame, EC-72…73";
+const ff = (cid: number, name: string, unit: string, decode: (d: number[]) => number, digits = 0): CidInfo => ({
+  cid,
+  name,
+  unit,
+  status: "candidate",
+  decode,
+  digits,
+  ref: ffRef,
+});
+const ffRaw = (cid: number, name: string, ref = ffRef): CidInfo => ({ cid, name, unit: "", status: "raw", hex: true, ref });
+const FF_14: Record<number, CidInfo> = {
+  0x1401: ffRaw(0x1401, "DTC (high byte)"),
+  0x1402: ffRaw(0x1402, "DTC (low byte)"),
+  0x1403: ffRaw(0x1403, "FUEL SYS-B1", "01 OL warm-up, 02 CL, 04 OL load, 08 OL fault, 10 CL fault"),
+  0x1404: ffRaw(0x1404, "FUEL SYS-B2", "01 OL warm-up, 02 CL, 04 OL load, 08 OL fault, 10 CL fault"),
+  0x1405: ff(0x1405, "CAL/LD VALUE", "%", (d) => (a(d) * 100) / 255),
+  0x1406: ff(0x1406, "COOLANT TEMP", "°C", (d) => a(d) - 40),
+  0x1407: ff(0x1407, "L-FUEL TRM-B1", "%", (d) => (a(d) * 200) / 256),
+  0x1408: ff(0x1408, "L-FUEL TRM-B2", "%", (d) => (a(d) * 200) / 256),
+  0x1409: ff(0x1409, "S-FUEL TRM-B1", "%", (d) => (a(d) * 200) / 256),
+  0x140a: ff(0x140a, "S-FUEL TRM-B2", "%", (d) => (a(d) * 200) / 256),
+  0x140b: ff(0x140b, "ENGINE SPEED (high)", "rpm", (d) => a(d) * 64),
+  0x140c: ff(0x140c, "ENGINE SPEED (low)", "rpm", (d) => a(d) / 4),
+  0x140d: ff(0x140d, "VEHICLE SPEED", "km/h", a),
+  0x1410: ff(0x1410, "B/FUEL SCHDL", "ms", (d) => a(d) / 8, 1),
+  0x1411: ff(0x1411, "INT/A TEMP SE", "°C", (d) => a(d) - 50),
+};
 const sw = (cid: number, name: string, switches: Record<number, string>, ref?: string, seen?: number[]): CidInfo => ({
   cid,
   name,
@@ -122,8 +152,9 @@ export const LIVE_CIDS: CidInfo[] = [
   raw(0x1145, "1145"),
   raw(0x1159, "1159"),
   raw(0x115a, "115A"),
-  raw(0x1163, "1163"),
-  raw(0x120b, "120B"),
+  // Named in the research of 2026-12-06 (public K-line definition, address 10): same formula as 1135.
+  { cid: 0x1163, name: "INT/V TIM (B2)", unit: "°CA", status: "candidate", decode: (d) => a(d) / 2 - 64, digits: 1, ref: "EC-137…139" },
+  raw(0x120b, "Current DTC?"),
   raw(0x1219, "I/P PULLY SPD?"),
   raw(0x121a, "VEHICLE SPEED?"),
   raw(0x121b, "Idle base pulse, lower limit?"),
@@ -132,8 +163,10 @@ export const LIVE_CIDS: CidInfo[] = [
   raw(0x1222, "Idle MAF voltage, upper limit?"),
   raw(0x122a, "ASCD vehicle speed?"),
   ...SWITCHES,
-  ...CIDS_14.map(stored),
-  ...CIDS_15.map(sw15),
+  ...CIDS_14.map((c) => FF_14[c] ?? stored(c)),
+  ...CIDS_15.map((c) =>
+    c === 0x1504 ? { ...sw15(c), status: "candidate" as const, switches: { 0: "HO2S2 DIAG2 (B1)", 1: "HO2S2 DIAG2 (B2)" } } : sw15(c),
+  ),
 ];
 
 /// Chosen at first: the main engine values.
@@ -229,7 +262,7 @@ const TCM_NAMED: CidInfo[] = [
   cand(0x111a, "D/C SOL MON", "A", amps, 3),
   cand(0x111b, "HLR/C SOL MON", "A", amps, 3),
   // Published × 0.125; on the FX35 it is A / 64, the same as 1104 / 1103 in every gear (2026-12-06).
-  { ...cand(0x111c, "GEAR RATIO", "", (d) => a(d) / 64, 2, "= 1104 / 1103"), status: "checked" },
+  { ...cand(0x111c, "GEAR RATIO", "", (d) => a(d) / 64, 2, "= 1104 / 1103; AT-351"), status: "checked" },
   { cid: 0x111d, name: "C/V CLB ID1", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111e, name: "C/V CLB ID2", unit: "", status: "raw", hex: true, ref: "calibration ID" },
   { cid: 0x111f, name: "C/V CLB ID3", unit: "", status: "raw", hex: true, ref: "calibration ID" },
@@ -249,14 +282,15 @@ const TCM_NAMED: CidInfo[] = [
   // Published as VEHICLE SPEED; on the FX35 it moves with the gear ratio (= 111C when steady).
   { cid: 0x113c, name: "113C", unit: "", status: "raw", hex: true, ref: "≈ 111C" },
   // b0–b3 change with the selector (2026-12-06): P 0, R b0 b3, N b0 b1, D b0–b3; names unknown.
-  sw(0x1301, "Range switch?", { 0: "PNP SW 1?", 1: "PNP SW 2?", 2: "PNP SW 3?", 3: "PNP SW 4?" }, "AT-113…115"),
+  // The Murano CVT manual's truth table (CVT-80…82) gives exactly these patterns for PNP SW 1–4.
+  sw(0x1301, "PNP switches", { 0: "PNP SW 1", 1: "PNP SW 2", 2: "PNP SW 3", 3: "PNP SW 4" }, "AT-127", [0, 1, 2, 3]),
   sw(0x1302, "ATF pressure switches", { 0: "ATF PRES SW 1", 1: "ATF PRES SW 2", 2: "ATF PRES SW 3", 3: "ATF PRES SW 4?", 4: "ATF PRES SW 5", 5: "ATF PRES SW 6" }, "AT-113…115"),
   sw(0x1303, "Manual mode", { 0: "MANU MODE SW", 1: "NON M-MODE SW", 2: "UP SW LEVER", 3: "DOWN SW LEVER", 5: "Shift down SW?" }, "AT-113…115", [0, 1, 2, 3]),
   sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115", [3]),
   sw(0x1305, "TCS, ACC signals", { 0: "TCS SIGNAL 2", 1: "TCS SIGNAL 1", 2: "TCS GR/P KEEP", 3: "ACC SIGNAL?", 4: "ACC OD CUT?", 5: "ABS SIGNAL" }, "AT-113…115"),
   sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115", [0, 1, 2, 3]),
   sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115", [1, 2]),
-  { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "AT-113…115" },
+  { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "P/N 84, R 8C, D 80, manual 83; AT-127" },
   { ...cand(0x130b, "GEAR", "", (d) => a(d) + 1, 0, "= ratio 111C"), status: "checked" },
   cand(0x130d, "NEXT GR POSI", "", a),
   cand(0x130f, "SHIFT MODE", "", a),
@@ -280,9 +314,11 @@ const AWD_NAMED: CidInfo[] = [
   cand(0x110b, "110B", "", (d) => (a(d) > 127 ? a(d) - 256 : a(d)), 0, "signed"),
   cand(0x110c, "110C", "", (d) => (a(d) > 127 ? a(d) - 256 : a(d)), 0, "signed"),
   cand(0x1106, "1106", "V", (d) => a(d) / 8, 1, "tracks the supply"),
-  sw(0x1305, "TCS/VDC?", { 3: "TCS active?", 5: "VDC active?" }, "BRC-40"),
+  // TF-29/31: the AWD ECU receives "ABS operation" and "VDC operation" over CAN (not TCS).
+  sw(0x1305, "ABS/VDC signals?", { 3: "ABS/VDC signal 1?", 5: "ABS/VDC signal 2?" }, "TF-29, TF-31"),
   // b4 drops while braking (2026-12-06), 1 otherwise.
-  sw(0x1301, "Brake?", { 4: "not braking?" }, "TF-45"),
+  // b5 0 engine stopped, 1 running, as TF-42 describes ETS ACTUATOR (relay).
+  sw(0x1301, "Brake, ETS relay?", { 4: "not braking?", 5: "ETS ACTUATOR?" }, "TF-42, TF-45"),
   // b2 with the engine stopped, b3 running (2026-12-05); TF-45 lists ENG SPEED SIG RUN/STOP.
   sw(0x1302, "Engine signal?", { 2: "ENG STOP?", 3: "ENG RUN?" }, "TF-45", [2, 3]),
 ];

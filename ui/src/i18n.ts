@@ -419,6 +419,7 @@ const ru = {
       "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. Если блок ответит неправильно, программа переподключится сама; на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
     presetName: {
       all: "все",
+      "14xx": "стоп-кадр",
       tcmTemp: "ATF и напряжение",
       tcmSpeed: "обороты и передача",
       tcmSol: "соленоиды",
@@ -439,7 +440,7 @@ const ru = {
       load: "Кондиционер, электрические нагрузки, вентилятор охлаждения, давление кондиционера, напряжение.",
       stall: "Минимум параметров, чтобы опрос шёл чаще: обороты, ДМРВ, напряжение, реле бензонасоса и дросселя, педаль. Если двигатель заглохнет, программа сохранит 30 с до и после.",
       "13xx": "Выключатели и состояния.",
-      "14xx": "Вероятный стоп-кадр.",
+      "14xx": "Стоп-кадр: блок сохраняет его вместе с подтверждённым кодом. Пока кода нет, тут нули.",
       "15xx": "Устроены как выключатели 13xx, смысл пока неизвестен.",
       tcmTemp: "Температуры ATF, напряжения их датчиков, питание; 112B–112E — те же байты, что 110B–110E.",
       tcmSpeed: "Скорость, обороты турбины, выходного вала, двигателя, проскальзывание, передаточное число, передача.",
@@ -1041,6 +1042,7 @@ const en: Dict = {
       "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. If the ECU answers wrongly, the program reconnects by itself; the car is not affected. If a warning lamp lights, stop reading.",
     presetName: {
       all: "all",
+      "14xx": "freeze frame",
       tcmTemp: "ATF and voltage",
       tcmSpeed: "speeds and gear",
       tcmSol: "solenoids",
@@ -1061,7 +1063,7 @@ const en: Dict = {
       load: "A/C, electrical loads, cooling fan, A/C pressure, voltage.",
       stall: "Few values so each updates often: engine speed, air flow, voltage, fuel pump and throttle relays, pedal. If the engine stalls, the program keeps 30 s before and after.",
       "13xx": "Switches and states.",
-      "14xx": "Most likely the freeze frame.",
+      "14xx": "The freeze frame: the ECU stores it with a confirmed code. With no code, all zeros.",
       "15xx": "Laid out like the 13xx switches; meaning not known yet.",
       tcmTemp: "ATF temperatures, their sensor voltages, supply; 112B–112E carry the same bytes as 110B–110E.",
       tcmSpeed: "Vehicle speed, turbine, output and engine speed, converter slip, gear ratio, gear.",

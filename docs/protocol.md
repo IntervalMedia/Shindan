@@ -569,6 +569,49 @@ has no live list and none is planned for driving.
 Operating rule, in the interface: a passenger holds the laptop, the driver does not look at the
 screen; if a warning lamp lights, stop reading.
 
+### 11.17 Research of 2026-12-06 (round 2)
+
+Shown as candidates since 0.29.0; none checked on the car.
+
+- **ECM freeze frame (14xx).** A public K-line definition for the Nissan ECM at address 10 (TECU III
+  `0-EFI-00`) has a freeze-frame table, and a 2010 Note engine capture shows `1401`/`1402` as the
+  high and low byte of the stored code (the low byte can stay stale). `1403`/`1404` fuel system
+  (01 OL warm-up, 02 CL, 04 OL load, 08 OL fault, 10 CL fault), `1405` load A × 100/255 %, `1406`
+  coolant A − 40 °C (not A − 50 as live `1101`), `1407`–`140A` long/short trims A × 200/256 % (100 =
+  no correction), `140B`/`140C` engine speed A × 64 + A / 4 rpm, `140D` speed A km/h, `1410` base
+  fuel A / 8 ms, `1411` intake air A − 50 °C; `1412`–`141D` unnamed. EC-72…73: one snapshot, MIL-on
+  data replaces first-trip data. Check: read the 14xx set once a code is confirmed.
+- **ECM** `1163` INT/V TIM (B2), A / 2 − 64 °CA (as `1135`); `120B` "current DTC" (encoding unknown);
+  `1504` b0/b1 HO2S2 DIAG2 (B1/B2) completion (1 = done). `1145`, `1159`, `115A`, `1310` unnamed.
+- **TCM** `1301` b0–b3 = PNP SW 1–4: the Murano CVT manual's truth table (CVT-80…82) gives exactly
+  the patterns seen (P 0, R 1+4, N 1+2, D all) and AT-127 names four PNP switches; marked seen.
+  `130A` groups P and N as AT-127 does. AT-351 ratios 3.540, 2.264, 1.47(1), 1.000, 0.834 match
+  `111C` / 64 (the report prints 3rd as 1.417, most likely a transposition). `1202`–`1207`,
+  `122F`–`123A`, `113B`, `1306`, `1308`, `1311`, `1321`, `1322`: no source.
+- **AWD** no K-line map anywhere. TF-42 fits `1301` b5 (ETS ACTUATOR relay: off engine stopped, on
+  running), `1302` (ENG SPEED SIG, RUN from 400 rpm), `1106` (battery, 10–16 V). TF-29/31: the AWD
+  ECU receives "ABS operation" and "VDC operation" over CAN, not "TCS operation": `1305` b3/b5 are
+  shown as ABS/VDC signals, unnamed which is which.
+- **Fault codes of the TCM, ABS, AWD**: still no capture. Nissan's own read service `A3` → `E3`
+  count + records is captured on two engine ECUs (3-byte records: code + an unknown byte) and a
+  headlamp-leveling unit (2-byte records), so the record size varies by unit. A commercial tool
+  (hobDrive 1.6.8/1.6.15) lists "Nissan ABS DTC (KWP)" and "Infiniti AT S50"; no bytes published.
+
+### 11.18 C-16 (proposed, not implemented): reading fault codes with `A3`
+
+Awaiting the owner's decision. Research mode only, ignition on, engine off, car standing (the probe
+gates), probe rules (stop at the first anomaly, no retry).
+
+| # | Bytes | Rule |
+|---|---|---|
+| C-16a | ECM `10`: `1A 81`, then `A3` once, `82` | first, because OBD `03`/`07` read just before gives the answer to compare (P0327 pending on 2026-12-06) |
+| C-16b | TCM `18`, AWD `22`, ABS `28`: `1A 81` (ID as in C-14), `A3` once, `82` | only after C-16a matched OBD |
+
+The reply must be `E3` + count + records whose length divides evenly (2 or 3 bytes each), or a
+refusal `7F A3 xx`; anything else is kept as raw bytes and nothing more is sent. Codes are shown with
+the SAE J2012 conversion and the names from AT-5…6, BRC-41…43, TF-44. Never sent: `14` (clear) in any
+form, `17`/`18` or any other service.
+
 ### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
 
 Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).
