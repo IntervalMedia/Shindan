@@ -211,8 +211,22 @@ export const mockBackend: Backend = {
         0x1502: [0x01, 0x09], 0x1503: [0x00, 0xff], 0x1504: [0x10, 0x3f], 0x1505: [0x00, 0x09], 0x1506: [0x00, 0xff],
         0x1507: [0x00, 0x3f], 0x1508: [0x01, 0x09], 0x1509: [0x00, 0x3f], 0x150a: [0x00, 0xff],
       };
+      // AWD demo: a drive that speeds up and slows down, with rear wheel spin on each hard start.
+      const phase = (mockConsultT / 1000) % 20;
+      const kmh = phase < 10 ? phase * 6 : (20 - phase) * 6;
+      const spin = phase > 0.5 && phase < 2.5 ? 1.15 : 1;
+      const turn = Math.sin(mockConsultT / 4000) * 0.03;
+      const w = (k: number) => {
+        const v = Math.max(0, Math.round(k * 256));
+        return [v >> 8, v & 0xff];
+      };
+      const awd: Record<number, number[]> = {
+        0x1202: w(kmh * (1 - turn)), 0x1203: w(kmh * (1 + turn)), 0x1204: w(kmh * spin * (1 - turn)), 0x1205: w(kmh * spin * (1 + turn)),
+        0x1110: [spin > 1 ? 0x58 : 0x00], 0x1109: [phase < 3 ? 0xc8 : phase < 10 ? 0x30 : 0x00],
+        0x1301: [phase > 15 ? 0x20 : 0x30, 0x30], 0x1305: [spin > 1 ? 0xc8 : 0xc0, 0xfd],
+      };
       const data = unitData
-        ? unitData[cid] ?? (cid >= 0x1200 ? [0x00, 0x00] : [0x00])
+        ? (unit === "awd" ? awd[cid] : undefined) ?? unitData[cid] ?? (cid >= 0x1200 ? [0x00, 0x00] : [0x00])
         : cid === 0x1201
           ? [(rpm / 12.5) >> 8, Math.round(rpm / 12.5) & 0xff]
           : sw[cid] ?? (cid >= 0x1400 ? [0x00] : cid >= 0x1200 ? [0x01, 0x2c] : [0x81]);

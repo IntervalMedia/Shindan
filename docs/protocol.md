@@ -553,6 +553,9 @@ Not in C-14: the ABS/VDC (BRC-40: diagnosis may suspend ABS control; waits for i
 car moving (the standing check is made once, at the start: driving off during the run is not
 detected, the interface says to stand in P), fault codes, `AC`, anything outside the lists.
 
+Since 0.31.0 the named CIDs of the TCM and AWD lists are offered outside research mode as well;
+the unnamed ones stay in research mode. The requests and lists are the same.
+
 ### 11.16 C-15: C-14 while driving
 
 **Approved 2026-12-05, since 0.25.0.** C-14 without the standing check: the TCM and AWD ECU may be

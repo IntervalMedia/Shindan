@@ -112,7 +112,7 @@ const ru = {
     cvnReading: "жду ответа блока, до 30 с…",
     cvnNone: "блок не ответил за 30 с",
   },
-  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Разведка", consultLive: "Живые данные" },
+  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Разведка", consultLive: "Живые данные", awd: "Полный привод" },
 
   ref: {
     idle: "х.х.",
@@ -399,6 +399,26 @@ const ru = {
       `Блок ${ecu} отказал (код ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": сейчас нельзя. Заглушите двигатель, зажигание оставьте включённым." : "."}`,
     noAnswer: "Блок не ответил. Прочитайте коды ещё раз: если они на месте, повторите.",
   },
+  awdView: {
+    title: "Полный привод: как работает машина",
+    hint: "Блок полного привода вживую: скорости четырёх колёс, ток муфты, газ, тормоз. Можно стоя и в движении; в движении ноутбук держит пассажир. Масштаб скоростей колёс — кандидат; колесо, которое заметно быстрее или медленнее остальных, подсвечено.",
+    front: "перёд",
+    rear: "зад",
+    kmh: "км/ч",
+    amp: "А",
+    fast: "быстрее",
+    slow: "медленнее",
+    coupling: "муфта",
+    avg: "средняя скорость колёс",
+    throttle: "Газ",
+    drive: "Привод",
+    driveAwd: "полный: муфта передаёт момент вперёд",
+    driveRear: "задний: муфта разомкнута",
+    brake: "Тормоз",
+    absVdc: "ABS / VDC",
+    note: "Колёса читаются по очереди, примерно раз в секунду каждое: при резком разгоне или торможении разница между ними бывает и без пробуксовки.",
+  },
+
   consultLive: {
     title: "Consult II: живые данные",
     hint: "Значения блока двигателя, которых нет в OBD: время впрыска, A/F alpha, фазы, напряжения дросселя и другие. Можно на работающем двигателе. Номера 13xx — выключатели и состояния: у каждого бита 1 или 0, показаны только биты, которые блок поддерживает; «?» — бит ещё не проверен на FX35. 14xx, скорее всего, стоп-кадр, показан битами. 15xx устроены как 13xx, смысл пока неизвестен. Пока идёт чтение, OBD отключён; после «Стоп» он вернётся сам.",
@@ -415,6 +435,8 @@ const ru = {
     bit: (n: number) => `бит ${n}`,
     unit: "Блок:",
     unitName: { ecm: "Двигатель", tcm: "Коробка передач", awd: "Полный привод" },
+    unitHintNormal:
+      "Параметры блока, у которых есть название. Можно стоя и в движении; в движении ноутбук держит пассажир. Если блок ответит неправильно, программа переподключится сама. Неизвестные байты — в исследовательском режиме (вкладка «Разведка»).",
     unitHint:
       "Исследовательский режим. Можно стоя и в движении; в движении ноутбук держит пассажир, водитель на экран не смотрит. Читаются только номера, которые блок сам перечислил. У части есть названия и формулы из открытых источников; что ещё не сверено на FX35, помечено. Остальные показаны байтами и битами. Если блок ответит неправильно, программа переподключится сама; на работу машины это не влияет. Если на щитке загорится лампа, остановите чтение.",
     presetName: {
@@ -751,7 +773,7 @@ const en: Dict = {
     cvnReading: "waiting for the ECU, up to 30 s…",
     cvnNone: "no answer in 30 s",
   },
-  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Probe", consultLive: "Live data" },
+  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Probe", consultLive: "Live data", awd: "AWD" },
 
   ref: {
     idle: "idle",
@@ -1037,6 +1059,26 @@ const en: Dict = {
       `ECU ${ecu} refused (code ${code.toString(16).toUpperCase().padStart(2, "0")})${code === 0x22 ? ": not now. Stop the engine and leave the ignition on." : "."}`,
     noAnswer: "The ECU did not answer. Read the codes again; if they are still there, try once more.",
   },
+  awdView: {
+    title: "AWD: how the car works",
+    hint: "The AWD ECU live: the four wheel speeds, coupling current, throttle, brake. Standing or driving; while driving a passenger holds the laptop. The wheel speed scale is a candidate; a wheel clearly faster or slower than the others is marked.",
+    front: "front",
+    rear: "rear",
+    kmh: "km/h",
+    amp: "A",
+    fast: "faster",
+    slow: "slower",
+    coupling: "coupling",
+    avg: "average wheel speed",
+    throttle: "Throttle",
+    drive: "Drive",
+    driveAwd: "all-wheel: the coupling sends torque forward",
+    driveRear: "rear-wheel: coupling open",
+    brake: "Brake",
+    absVdc: "ABS / VDC",
+    note: "The wheels are read in turn, each about once a second: under hard acceleration or braking they can differ without any wheel spin.",
+  },
+
   consultLive: {
     title: "Consult II: live data",
     hint: "Engine ECU values OBD does not have: injector pulse, A/F alpha, valve timing, throttle voltages and more. The engine may run. Numbers 13xx are switches and states: 1 or 0 per bit, only the bits the ECU supports; \"?\" marks a bit not yet checked on an FX35. 14xx is most likely the freeze frame, shown as bits. 15xx are laid out like 13xx; their meaning is not known yet. While reading, OBD is off; it comes back by itself after Stop.",
@@ -1053,6 +1095,8 @@ const en: Dict = {
     bit: (n) => `bit ${n}`,
     unit: "ECU:",
     unitName: { ecm: "Engine", tcm: "Transmission", awd: "AWD" },
+    unitHintNormal:
+      "The ECU's named values. Standing or driving; while driving a passenger holds the laptop. If the ECU answers wrongly, the program reconnects by itself. Unknown bytes are in research mode (Probe tab).",
     unitHint:
       "Research mode. Standing or driving; while driving a passenger holds the laptop and the driver does not look at the screen. Only the numbers the ECU lists itself are read. Some have names and formulas from public sources; whatever is not yet checked on an FX35 is marked. The rest are shown as bytes and bits. If the ECU answers wrongly, the program reconnects by itself; the car is not affected. If a warning lamp lights, stop reading.",
     presetName: {

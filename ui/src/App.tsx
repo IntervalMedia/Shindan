@@ -6,6 +6,7 @@ import { Analysis } from "./Analysis";
 import { Codes } from "./Codes";
 import { buildReport, reportName } from "./report";
 import { Consult } from "./Consult";
+import { AwdView } from "./AwdView";
 import { ConsultLive } from "./ConsultLive";
 import { Connect, loadMode, saveMode, type Mode } from "./Connect";
 import { Drive } from "./Drive";
@@ -36,7 +37,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive">("codes");
+  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive" | "awd">("codes");
   /// Consult II live data runs: the link is busy until it stops.
   const [consultLive, setConsultLive] = useState(false);
   // OBD live data: Start pressed, waiting for the backend.
@@ -513,8 +514,9 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(mode === "consult" ? (["consultLive", "consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
-                <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
+              {(mode === "consult" ? (["consultLive", "awd", "consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
+                // While Consult live data runs, its tab stays put: leaving it would leave the run without a Stop button.
+                <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)} disabled={mode === "consult" && consultLive && tab !== k}>
                   {t.tabs[k]}
                   {k === "codes" && codeCount > 0 && <em>{codeCount}</em>}
                   {(k === "live" || k === "trends") && live && <span className="rec-pip" />}
@@ -526,6 +528,7 @@ export function App() {
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
             {tab === "consult" && <Consult t={t} lang={lang} live={live || consultLive} research={research} onResearch={setResearch} onError={setError} />}
+            {tab === "awd" && <AwdView t={t} onError={setError} onRunning={setConsultLive} />}
             {tab === "consultLive" && <ConsultLive t={t} lang={lang} research={research} onError={setError} onRunning={setConsultLive} />}
             {tab === "tests" && <Tests t={t} lang={lang} live={live} info={tests} onInfo={setTests} onError={setError} />}
             {tab === "analysis" && (

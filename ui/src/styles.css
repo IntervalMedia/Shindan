@@ -1958,3 +1958,126 @@ button.busy {
 .unit-card.busy .unit-card-text small {
   color: var(--paper);
 }
+
+/* AWD view: a top view of the car. */
+.awd-stage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.awd-car {
+  width: 410px;
+  max-width: 100%;
+  height: auto;
+}
+.awd-body {
+  fill: var(--card);
+  stroke: var(--main-2);
+  stroke-width: 2;
+}
+.awd-axle {
+  stroke: var(--main-2);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.awd-shaft {
+  stroke: var(--grey);
+  stroke-width: 4;
+  stroke-dasharray: 6 5;
+  transition: stroke 0.2s;
+}
+.awd-shaft.on {
+  stroke: var(--accent);
+  stroke-dasharray: none;
+}
+.awd-coupling {
+  fill: var(--paper-2);
+  stroke: var(--main-2);
+  stroke-width: 1.5;
+}
+.awd-coupling-fill {
+  fill: var(--accent);
+  transition: y 0.3s, height 0.3s;
+}
+.awd-wheel rect {
+  fill: var(--main);
+  transition: fill 0.2s;
+}
+.awd-wheel.fast rect {
+  fill: var(--second);
+}
+.awd-wheel.slow rect {
+  fill: #3d6a8a;
+}
+.awd-speed {
+  font: 600 22px var(--font-num);
+  fill: var(--ink);
+}
+.awd-unit,
+.awd-label {
+  font: 12px var(--font-ui);
+  fill: var(--muted);
+}
+.awd-value {
+  font: 600 13px var(--font-num);
+  fill: var(--ink);
+}
+.awd-wheel.fast .awd-unit {
+  fill: var(--second);
+}
+.awd-wheel.slow .awd-unit {
+  fill: #3d6a8a;
+}
+.awd-side {
+  flex: 1;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.awd-big span {
+  font: 600 48px/1 var(--font-num);
+}
+.awd-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.awd-bar {
+  flex: 1;
+  height: 10px;
+  background: var(--paper-2);
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+.awd-bar i {
+  display: block;
+  height: 100%;
+  background: var(--main);
+  transition: width 0.3s;
+}
+.awd-flags {
+  display: flex;
+  gap: 8px;
+}
+.awd-flag {
+  padding: 4px 14px;
+  background: var(--paper-2);
+  color: var(--muted);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+.awd-flag.on.brake {
+  background: var(--accent);
+  color: var(--paper);
+}
+.awd-flag.on.warn {
+  background: var(--second);
+  color: var(--paper);
+}
+.awd-car text {
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}

@@ -53,8 +53,12 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     tcm: unitPresets("tcm").find((p) => p.id === "tcmTemp")?.cids ?? [],
     awd: UNIT_CIDS.awd.map((c) => c.cid),
   }));
-  const selected = selections[unit];
-  const list = useMemo(() => localize(UNIT_CIDS[unit], unit, lang), [unit, lang]);
+  // The other units: named values in normal mode, everything they list in research mode (since 0.31.0).
+  const list = useMemo(
+    () => localize(UNIT_CIDS[unit], unit, lang).filter((c) => unit === "ecm" || research || c.status !== "raw"),
+    [unit, lang, research],
+  );
+  const selected = selections[unit].filter((cid) => list.some((c) => c.cid === cid));
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   // Samples count only while this view's own run is on, and the stall watch only for the engine.
@@ -109,10 +113,6 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     return () => clearInterval(id);
   }, [running]);
 
-  // Out of research mode, back to the engine.
-  useEffect(() => {
-    if (!research && !running && unit !== "ecm") setUnit("ecm");
-  }, [research, running, unit]);
 
   const choose = (next: number[]) => {
     setSelections((all) => ({ ...all, [unit]: next }));
@@ -161,7 +161,12 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     return ((ts.length - 1) * 1000) / (ts[ts.length - 1] - ts[0]);
   })();
   const shown = list.filter((c) => selected.includes(c.cid));
-  const presets = unit === "ecm" ? PRESETS : unitPresets(unit);
+  const presets =
+    unit === "ecm"
+      ? PRESETS
+      : unitPresets(unit)
+          .map((p) => ({ ...p, cids: p.cids.filter((cid) => list.some((c) => c.cid === cid)) }))
+          .filter((p) => p.cids.length > 0);
   // A value older than three rounds of the list (at least 5 s) is not shown: the ECU stopped
   // answering that number, and an old value would read like a current one.
   const staleMs = Math.max(5000, (3 * shown.length * 1000) / Math.max(rate ?? 7, 1));
@@ -170,10 +175,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
   return (
     <div className="panel consult-live">
       <h2>{C.title}</h2>
-      {research && (
-        <UnitCards units={["ecm", "tcm", "awd"]} names={C.unitName} value={unit} disabled={running || starting} onPick={(u) => setUnit(u as Unit)} />
-      )}
-      {unit === "ecm" ? <p className="fine">{C.hint}</p> : <p className="warn research-warn">{C.unitHint}</p>}
+      <UnitCards units={["ecm", "tcm", "awd"]} names={C.unitName} value={unit} disabled={running || starting} onPick={(u) => setUnit(u as Unit)} />
+      {unit === "ecm" ? <p className="fine">{C.hint}</p> : <p className={research ? "warn research-warn" : "fine"}>{research ? C.unitHint : C.unitHintNormal}</p>}
       <div className="panel-bar">
         {running ? (
           <button className="primary" onClick={stop} disabled={stopping}>
