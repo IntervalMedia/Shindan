@@ -84,9 +84,9 @@ A separate mode: "Switch to Consult II" after connecting. Read only as well.
 - **Transmission live data:** speeds, turbine and output shaft speed, gear ratio, gear, selector
   position, brake, manual mode.
 - **AWD live data:** all four wheel speeds, coupling current, throttle, brake, ABS/VDC signals.
-- **AWD tab:** the car from above: which wheel is faster or slower, how much current the coupling
-  gets, whether torque goes to the front. You can see how the drive works when accelerating and
-  when a wheel spins.
+- **Drivetrain view tab:** the car from above: which wheel is faster or slower, how much current
+  the coupling gets, whether torque goes to the front. You can see how the drive works when
+  accelerating and when a wheel spins.
 - Every value has a readable name in Russian, English and Japanese. Ready sets: idle, pedal, O2
   sensors, VVT, load, transmission temperatures and speeds, selector. What has been checked on an
   FX35 against OBD, GPS and the manual has no mark; the rest is marked "candidate".
@@ -102,7 +102,7 @@ A separate mode: "Switch to Consult II" after connecting. Read only as well.
 
 ![Consult II live data](docs/images/consult-en.png)
 
-![AWD](docs/images/awd-en.png)
+![Drivetrain view](docs/images/awd-en.png)
 
 ## If something does not work
 

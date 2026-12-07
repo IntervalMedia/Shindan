@@ -109,7 +109,7 @@ export const ja: Dict = {
     cvnReading: "ECUの応答待ち（最大30秒）…",
     cvnNone: "30秒以内に応答なし",
   },
-  tabs: { codes: "コード", readiness: "レディネス", live: "ライブデータ", trends: "グラフ", consult: "調査", tests: "テスト", analysis: "分析", consultLive: "ライブデータ", awd: "AWD" },
+  tabs: { codes: "コード", readiness: "レディネス", live: "ライブデータ", trends: "グラフ", consult: "調査", tests: "テスト", analysis: "分析", consultLive: "ライブデータ", awd: "駆動系の図" },
 
   ref: {
     idle: "アイドル",
@@ -396,7 +396,7 @@ export const ja: Dict = {
     noAnswer: "ECUが応答しませんでした。もう一度コードを読み、残っていれば再度お試しください。",
   },
   awdView: {
-    title: "AWD：車の動き",
+    title: "駆動系の図：AWDの働き",
     hint: "AWD ECUのライブデータ：4輪の車輪速、カップリング電流、アクセル、ブレーキ。停車中でも走行中でも使えます。走行中は同乗者がノートPCを持ってください。他より明らかに速い・遅い車輪を強調表示します。",
     front: "前",
     rear: "後",

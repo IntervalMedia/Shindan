@@ -26,7 +26,7 @@ In research mode (since 0.22.0) the same view reads the transmission or AWD ECU 
 lists. Unnamed values are bytes and bits, with the decimal under each byte value.
 
 Since 0.31.0 the named values of the transmission and AWD ECUs are there without research mode;
-the unnamed bytes stay in research mode. A separate tab, "AWD", draws the car from above from the AWD
+the unnamed bytes stay in research mode. A separate tab, "Drivetrain view", draws the car from above from the AWD
 ECU's live data: the four wheel speeds (a wheel 5 % faster or slower than the average of the four is
 marked), the coupling current as a bar on the shaft to the front, throttle, brake and the ABS/VDC
 signal (`1202`–`1205`, `1110`, `1109`, `1301`, `1305`).

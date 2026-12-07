@@ -112,7 +112,7 @@ const ru = {
     cvnReading: "жду ответа блока, до 30 с…",
     cvnNone: "блок не ответил за 30 с",
   },
-  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Разведка", consultLive: "Живые данные", awd: "Полный привод" },
+  tabs: { codes: "Коды", readiness: "Готовность", tests: "Тесты", live: "Живые данные", trends: "Графики", analysis: "Анализ", consult: "Разведка", consultLive: "Живые данные", awd: "Схема привода" },
 
   ref: {
     idle: "х.х.",
@@ -400,7 +400,7 @@ const ru = {
     noAnswer: "Блок не ответил. Прочитайте коды ещё раз: если они на месте, повторите.",
   },
   awdView: {
-    title: "Полный привод: как работает машина",
+    title: "Схема привода: как работает полный привод",
     hint: "Блок полного привода вживую: скорости четырёх колёс, ток муфты, газ, тормоз. Можно стоя и в движении; в движении ноутбук держит пассажир. Колесо, которое заметно быстрее или медленнее остальных, подсвечено.",
     front: "перёд",
     rear: "зад",
@@ -775,7 +775,7 @@ const en: Dict = {
     cvnReading: "waiting for the ECU, up to 30 s…",
     cvnNone: "no answer in 30 s",
   },
-  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Probe", consultLive: "Live data", awd: "AWD" },
+  tabs: { codes: "Codes", readiness: "Readiness", tests: "Tests", live: "Live data", trends: "Charts", analysis: "Analysis", consult: "Probe", consultLive: "Live data", awd: "Drivetrain view" },
 
   ref: {
     idle: "idle",
@@ -1062,7 +1062,7 @@ const en: Dict = {
     noAnswer: "The ECU did not answer. Read the codes again; if they are still there, try once more.",
   },
   awdView: {
-    title: "AWD: how the car works",
+    title: "Drivetrain view: how the AWD works",
     hint: "The AWD ECU live: the four wheel speeds, coupling current, throttle, brake. Standing or driving; while driving a passenger holds the laptop. A wheel clearly faster or slower than the others is marked.",
     front: "front",
     rear: "rear",
