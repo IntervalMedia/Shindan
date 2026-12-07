@@ -401,7 +401,7 @@ const ru = {
   },
   awdView: {
     title: "Полный привод: как работает машина",
-    hint: "Блок полного привода вживую: скорости четырёх колёс, ток муфты, газ, тормоз. Можно стоя и в движении; в движении ноутбук держит пассажир. Масштаб скоростей колёс — кандидат; колесо, которое заметно быстрее или медленнее остальных, подсвечено.",
+    hint: "Блок полного привода вживую: скорости четырёх колёс, ток муфты, газ, тормоз. Можно стоя и в движении; в движении ноутбук держит пассажир. Колесо, которое заметно быстрее или медленнее остальных, подсвечено.",
     front: "перёд",
     rear: "зад",
     kmh: "км/ч",
@@ -1063,7 +1063,7 @@ const en: Dict = {
   },
   awdView: {
     title: "AWD: how the car works",
-    hint: "The AWD ECU live: the four wheel speeds, coupling current, throttle, brake. Standing or driving; while driving a passenger holds the laptop. The wheel speed scale is a candidate; a wheel clearly faster or slower than the others is marked.",
+    hint: "The AWD ECU live: the four wheel speeds, coupling current, throttle, brake. Standing or driving; while driving a passenger holds the laptop. A wheel clearly faster or slower than the others is marked.",
     front: "front",
     rear: "rear",
     kmh: "km/h",

@@ -301,14 +301,14 @@ const TCM_NAMED: CidInfo[] = [
 ];
 // AWD 1202–1205: zero standing, rise together with speed and part in turns (2026-12-06); TF-45 lists
 // four wheel speeds in km/h. Turns give 1202 front right, 1203 front left, 1204 rear right, 1205
-// rear left (the ABS order FR, FL, RR, RL too). The scale (U16 / 256) is a lead, not checked.
-const wheel = (cid: number, n: number): CidInfo => cand(cid, `Wheel speed ${n}?`, "km/h", (d) => u16(d) / 256, 1, "TF-45");
+// rear left (the ABS order FR, FL, RR, RL too). Scale U16 / 256 km/h: matched GPS (2026-12-07).
+const wheel = (cid: number, pos: string): CidInfo => ({ ...cand(cid, `Wheel speed ${pos}`, "km/h", (d) => u16(d) / 256, 1, "TF-45; = GPS"), status: "checked" });
 const AWD_NAMED: CidInfo[] = [
   cand(0x1110, "ETS SOLENOID", "A", (d) => a(d) * 0.02, 2, "TF-42, TF-45"),
-  wheel(0x1202, 1),
-  wheel(0x1203, 2),
-  wheel(0x1204, 3),
-  wheel(0x1205, 4),
+  wheel(0x1202, "FR"),
+  wheel(0x1203, "FL"),
+  wheel(0x1204, "RR"),
+  wheel(0x1205, "RL"),
   // Leads from the drive of 2026-12-06, none checked: 1109 0–200 and 110D 0–255 with the pedal;
   // 110B/110C signed, about −50 with the throttle closed and +50 floored (engine torque?); 1106
   // tracks the supply; 1305 b3/b5 set during rear wheel spin, when the SLIP lamp lit.

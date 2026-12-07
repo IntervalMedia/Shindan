@@ -1,6 +1,6 @@
 // A simple top view of the car from the AWD ECU's live data: four wheel speeds, the coupling current,
 // throttle, brake and the ABS/VDC signal. Wheel positions from turns on the FX35 (2026-12-06); the
-// wheel speed scale (U16 / 256 km/h) is a candidate, see docs/protocol.md §11.15.
+// wheel speed scale (U16 / 256 km/h) matched GPS on 2026-12-07, see docs/protocol.md §11.15.
 import { useEffect, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
 import type { Dict } from "./i18n";

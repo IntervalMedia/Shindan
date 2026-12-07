@@ -376,8 +376,8 @@ second apart, so whether the converter was locked cannot be told. Needs a short 
 70–90 km/h.
 
 **AWD.** Wheels up to about 60 km/h (U16/256), together within a few percent; `1110` 0.9 and 1.2 A
-on two hard starts, 0 otherwise; `1301` b4 drops when braking. Nothing new; the wheel scale is
-still not compared with GPS.
+on two hard starts, 0 otherwise; `1301` b4 drops when braking. Afterwards the owner compared
+the AWD tab with GPS while driving: the wheel speeds match, so the U16 / 256 km/h scale is checked.
 
-**Changed (0.32.0).** `130D`, `130F`, `1310` checked; `1309` b0/b7 seen; new TCM set
+**Changed (0.32.0, 0.32.1).** Wheel speeds `1202`–`1205` checked; `130D`, `130F`, `1310` checked; `1309` b0/b7 seen; new TCM set
 "lock-up" (7 values, about one cycle a second).
