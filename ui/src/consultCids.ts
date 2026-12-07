@@ -289,12 +289,15 @@ const TCM_NAMED: CidInfo[] = [
   sw(0x1304, "ASCD, brake, switches", { 0: "ASCD-CRUISE", 1: "ASCD-OD CUT", 2: "POWER SHIFT SW", 3: "BRAKE SW", 4: "HOLD SW", 5: "OD CONT SW", 6: "1 POSITION SW" }, "AT-113…115", [3]),
   sw(0x1305, "TCS, ACC signals", { 0: "TCS SIGNAL 2", 1: "TCS SIGNAL 1", 2: "TCS GR/P KEEP", 3: "ACC SIGNAL?", 4: "ACC OD CUT?", 5: "ABS SIGNAL" }, "AT-113…115"),
   sw(0x1307, "Position indicators", { 0: "P POSI IND", 1: "R POSI IND", 2: "N POSI IND", 3: "D POSI IND", 4: "4 POSI IND", 5: "3 POSI IND", 6: "2 POSI IND", 7: "1 POSI IND" }, "AT-113…115", [0, 1, 2, 3]),
-  sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115", [1, 2]),
+  sw(0x1309, "Relays, solenoid", { 0: "ON OFF SOL", 1: "STARTER RELAY", 2: "BACK-UP LAMP", 5: "STARTER RELAY MON", 7: "ON OFF SOL MON" }, "AT-113…115", [0, 1, 2, 7]),
   { cid: 0x130a, name: "SLCTLVR POSI?", unit: "", status: "raw", switches: {}, ref: "P/N 84, R 8C, D 80, manual 83; AT-127" },
   { ...cand(0x130b, "GEAR", "", (d) => a(d) + 1, 0, "= ratio 111C"), status: "checked" },
-  cand(0x130d, "NEXT GR POSI", "", a),
-  cand(0x130f, "SHIFT MODE", "", a),
-  cand(0x1310, "MANU GR POSI", "", a),
+  // Checked 2026-12-07 driving: 130D = 130B when steady, one gear ahead during a shift; 130F 0 in
+  // D, 4 in manual mode; 1310 the gear chosen in manual mode (A + 1), ahead of 130B while the
+  // shift runs, 0 outside manual mode.
+  { ...cand(0x130d, "NEXT GR POSI", "", (d) => a(d) + 1, 0, "= 130B, ahead in a shift"), status: "checked" },
+  { ...cand(0x130f, "SHIFT MODE", "", a, 0, "0 D, 4 manual"), status: "checked" },
+  { ...cand(0x1310, "MANU GR POSI", "", (d) => a(d) + 1, 0, "manual mode only (130F 4)"), status: "checked" },
 ];
 // AWD 1202–1205: zero standing, rise together with speed and part in turns (2026-12-06); TF-45 lists
 // four wheel speeds in km/h. Turns give 1202 front right, 1203 front left, 1204 rear right, 1205
@@ -342,6 +345,7 @@ export function unitPresets(u: Exclude<Unit, "ecm">): { id: string; cids: number
           { id: "tcmTemp", cids: [0x110b, 0x110c, 0x110d, 0x110e, 0x110f, 0x112b, 0x112c, 0x112d, 0x112e] },
           { id: "tcmSpeed", cids: [0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1106, 0x1107, 0x1108, 0x111c, 0x1124, 0x113c, 0x130b] },
           { id: "tcmSol", cids: range(0x1110, 0x111b) },
+          { id: "tcmLockup", cids: [0x1101, 0x1104, 0x1107, 0x1108, 0x1110, 0x1116, 0x130b] },
           { id: "tcmLever", cids: [0x1303, 0x1304, 0x1307, 0x1309, 0x130a, 0x130b, 0x130d, 0x130f, 0x1310] },
         ]
       : [];

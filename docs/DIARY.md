@@ -346,3 +346,38 @@ side in most turns: `1202` front right, `1203` front left, `1204` rear right, `1
 order the ABS sources give for its wheel rpm, FR, FL, RR, RL). The TCM position indicators 4/3/2/1
 stayed 0 because the gears did not change in manual mode at low speed; they stay unchecked.
 
+
+## 2026-12-07 — manual mode while driving, TCM in town (0.31.1)
+
+Winter town driving, up to about 65 km/h. OBD came up on ISO 9141 this time (key bytes `08 08`).
+Three Consult runs: AWD with the AWD tab's 8 CIDs (83 s), then the TCM full list twice (2 and 11
+min, 47 CIDs, a full cycle every 5.7 s).
+
+**Start.** Both TCM starts that followed another Consult run got no answer to either wake-up; the
+next press, 10–16 s later, connected. **Reconnect.** In the 11-minute run the TCM gave no valid
+answer 7 times (`130B`, `1102`, `112E`, `110E` twice, `1111`, `111B`); each time the program
+reopened the session in 6–14 s and went on. No lamps, no codes noticed.
+
+**Manual mode.** The owner switched manual mode on and off with the brake pressed, then drove off
+in manual and went up through the gears. `130F` 4 in manual mode, 0 in D (seen on every switch).
+`1303` b0/b1 and `1307` b3 (D) follow it; `1307` b4–b7 stayed 0 in manual 1st–4th as well, so the
+4/3/2/1 indicators are not used by this lever. `1310` is the gear chosen in manual mode, A + 1: 2nd
+with the ratio at 2.29 (`130B` 01), 1st after a downshift (ratio 3.64, `130B` 00), and 4th while
+`130B` still read 3rd and the ratio was 1.30 between them, so it leads the actual gear during a
+shift; it is 0 outside manual mode. `130D` NEXT GR POSI: equal to `130B` in 84 of 103 readings, one
+gear ahead or behind only while shifting (e.g. 3rd while `130B` was 2nd and the ratio already
+1.45): the target gear, A + 1. `1309` b0 and b7 (ON/OFF solenoid and its monitor) were set only in
+manual 1st and 2nd, presumably for engine braking; in R `1309` b2 (back-up lamp), in P b1 and once
+b6 (unnamed). The UP/DOWN bits were not caught: short presses fall between two reads of `1303`.
+
+**Lock-up.** `1110`/`1116` TCC 0.27–0.33 A, commanded and measured equal, in 4th and 5th at
+44–63 km/h; at other times 0.01 A. With 5.7 s per cycle `1104`, `1107` and `1108` are read about a
+second apart, so whether the converter was locked cannot be told. Needs a short list and a steady
+70–90 km/h.
+
+**AWD.** Wheels up to about 60 km/h (U16/256), together within a few percent; `1110` 0.9 and 1.2 A
+on two hard starts, 0 otherwise; `1301` b4 drops when braking. Nothing new; the wheel scale is
+still not compared with GPS.
+
+**Changed (0.32.0).** `130D`, `130F`, `1310` checked; `1309` b0/b7 seen; new TCM set
+"lock-up" (7 values, about one cycle a second).

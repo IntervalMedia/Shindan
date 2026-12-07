@@ -445,6 +445,7 @@ const ru = {
       tcmTemp: "ATF и напряжение",
       tcmSpeed: "обороты и передача",
       tcmSol: "соленоиды",
+      tcmLockup: "блокировка ГДТ",
       tcmLever: "селектор и режимы",
       main: "основные",
       idle: "холостой ход",
@@ -467,6 +468,7 @@ const ru = {
       tcmTemp: "Температуры ATF, напряжения их датчиков, питание; 112B–112E — те же байты, что 110B–110E.",
       tcmSpeed: "Скорость, обороты турбины, выходного вала, двигателя, проскальзывание, передаточное число, передача.",
       tcmSol: "Токи соленоидов: заданные и измеренные.",
+      tcmLockup: "Скорость, обороты турбины и двигателя, проскальзывание, ток муфты блокировки (заданный и измеренный), передача. Мало параметров — опрос примерно раз в секунду.",
       tcmLever: "Ручной режим, тормоз, индикаторы P/R/N/D, реле стартера, передача и режим.",
     } as Record<string, string>,
     stall: {
@@ -1105,6 +1107,7 @@ const en: Dict = {
       tcmTemp: "ATF and voltage",
       tcmSpeed: "speeds and gear",
       tcmSol: "solenoids",
+      tcmLockup: "converter lock-up",
       tcmLever: "selector and modes",
       main: "main",
       idle: "idle",
@@ -1127,6 +1130,7 @@ const en: Dict = {
       tcmTemp: "ATF temperatures, their sensor voltages, supply; 112B–112E carry the same bytes as 110B–110E.",
       tcmSpeed: "Vehicle speed, turbine, output and engine speed, converter slip, gear ratio, gear.",
       tcmSol: "Solenoid currents: commanded and measured.",
+      tcmLockup: "Vehicle speed, turbine and engine speed, converter slip, lock-up current (commanded and measured), gear. Few values, so each is read about once a second.",
       tcmLever: "Manual mode, brake, P/R/N/D indicators, starter relay, gear and mode.",
     },
     stall: {

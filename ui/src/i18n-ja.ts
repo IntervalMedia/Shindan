@@ -441,6 +441,7 @@ export const ja: Dict = {
       tcmTemp: "ATFと電圧",
       tcmSpeed: "回転数とギア",
       tcmSol: "ソレノイド",
+      tcmLockup: "ロックアップ",
       tcmLever: "セレクターとモード",
       main: "主要",
       idle: "アイドル",
@@ -463,6 +464,7 @@ export const ja: Dict = {
       tcmTemp: "ATF温度、そのセンサー電圧、電源。112B–112E は 110B–110E と同じバイト。",
       tcmSpeed: "車速、タービン・出力軸・エンジン回転数、スリップ、ギア比、ギア。",
       tcmSol: "ソレノイド電流：指令値と実測値。",
+      tcmLockup: "車速、タービン・エンジン回転数、スリップ、ロックアップ電流（指令値と実測値）、ギア。項目が少ないので約1秒ごとに読みます。",
       tcmLever: "マニュアルモード、ブレーキ、P/R/N/D表示、スターターリレー、ギアとモード。",
     },
     stall: {

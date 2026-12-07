@@ -663,6 +663,11 @@ REV (equal in 4th; ratio 2.24, 1.48, 1.00, 0.83 in 2nd–5th), `130B` GEAR (A + 
 AWD `1202`–`1205` behave as the four wheel speeds (scale not checked), `1110` rises on hard starts,
 `1109` follows the throttle, `1301` b4 drops while braking.
 
+**Driving (2026-12-07).** Checked: TCM `130F` SHIFT MODE 0 in D, 4 in manual mode; `1310` MANU GR
+POSI = gear chosen in manual mode, A + 1, ahead of `130B` during a shift, 0 outside manual mode;
+`130D` NEXT GR POSI = target gear, A + 1 (equals `130B` when steady). `1309` b0/b7 set in manual
+1st and 2nd only. `1307` b4–b7 stay 0 in manual 1st–4th.
+
 **Seen on the FX35 (2026-12-05 afternoon, `docs/DIARY.md`).** TCM `1107` ENGINE SPEED (A × 32)
 matches the ECM at idle: checked. Bits, 1 = on: `1304` b3 BRAKE SW; `1307` b0–b3 P/R/N/D; `1303` b0
 manual mode, b1 non-manual; `1309` b1 starter relay (P/N), b2 back-up lamp (R). `130F` 0 auto,
