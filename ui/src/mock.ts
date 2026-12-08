@@ -33,21 +33,27 @@ function value(id: string, t: number, held: number | null = null): number {
   const s = t / 1000;
   const wave = (p: number) => Math.sin((s * Math.PI * 2) / p);
   const o2 = (ph: number) => (Math.sin(s * (held === 2000 ? 4.4 : 1.3) + ph) > 0 ? 0.78 : 0.12);
+  // Engine speed follows road speed through the gears (RE5R05A ratios, final drive 3.692, about
+  // 28 rpm per km/h in a 1:1 gear); standing, it idles.
+  const v = held === 0 || (held !== null && held > 0) ? 0 : Math.max(0, 55 + 45 * wave(23));
+  const ratio = v < 18 ? 3.54 : v < 35 ? 2.264 : v < 55 ? 1.472 : v < 75 ? 1.0 : 0.834;
+  const rpm = held !== null && held > 0 ? held : v > 0 ? Math.max(750, 28 * v * ratio) : 690 + 12 * wave(3.1);
+  const load = held === 2500 ? 21 + wave(2.3) : v > 0 ? 22 + rpm / 160 + 2 * wave(2.3) : 18 + 0.8 * wave(2.3);
   switch (id) {
     case "fuel_sys1": return 2;
     case "fuel_sys2": return 0;
-    case "load": return held === 2500 ? 21 + wave(2.3) : 18 + 0.8 * wave(2.3);
+    case "load": return load;
     case "ect": return Math.min(84, 70 + s / 4);
     case "stft1": return 3 * wave(1.7);
     case "ltft1": return 2.3;
     case "stft2": return 4 * wave(1.9);
     case "ltft2": return 10.9;
-    case "rpm": return held !== null && held > 0 ? held : 690 + 12 * wave(3.1);
-    case "speed": return held === 0 ? 0 : Math.max(0, 55 + 45 * wave(23));
-    case "timing": return held === 2000 ? 34 + 2 * wave(2.9) : 15 + 1.5 * wave(2.9);
+    case "rpm": return rpm;
+    case "speed": return v;
+    case "timing": return held === 2000 ? 34 + 2 * wave(2.9) : v > 0 ? 15 + (rpm - 700) / 100 + wave(2.9) : 15 + 1.5 * wave(2.9);
     case "iat": return 31;
-    case "maf": return held === 2500 ? 12.5 + 0.4 * wave(2.3) : 3.2 + 0.15 * wave(2.3);
-    case "tps": return 12.5;
+    case "maf": return held === 2500 ? 12.5 + 0.4 * wave(2.3) : 3.2 * (rpm / 690) * (load / 18) + 0.15 * wave(2.3);
+    case "tps": return v > 0 ? 8 + v * 0.12 : 0;
     case "o2_b1s1": return o2(0);
     case "o2_b1s2": return 0.62;
     case "o2_b2s1": return o2(1.3);
