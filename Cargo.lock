@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "kline"
-version = "0.32.2"
+version = "0.32.3"
 
 [[package]]
 name = "libappindicator"
@@ -2211,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "obd"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "kline",
  "serde",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "shindan"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "chrono",
  "kline",

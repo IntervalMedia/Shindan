@@ -411,12 +411,12 @@ const ru = {
     coupling: "муфта",
     avg: "средняя скорость колёс",
     throttle: "Газ",
-    drive: "Привод",
-    driveAwd: "полный: муфта передаёт момент вперёд",
-    driveRear: "задний: муфта разомкнута",
+    drive: "Муфта",
+    driveAwd: "ток подан: блок подключает передние колёса",
+    driveRear: "без тока: обычно тянут задние колёса",
     brake: "Тормоз",
     absVdc: "ABS / VDC",
-    note: "Колёса читаются по очереди, примерно раз в секунду каждое: при резком разгоне или торможении разница между ними бывает и без пробуксовки.",
+    note: "Колёса читаются по очереди, примерно раз в секунду каждое: при резком разгоне или торможении разница между ними бывает и без пробуксовки. Ток муфты показывает, насколько сильно блок её включает, а не долю момента на передних колёсах: руководство не даёт пересчёта ампер в Н·м.",
   },
 
   consultLive: {
@@ -1073,12 +1073,12 @@ const en: Dict = {
     coupling: "coupling",
     avg: "average wheel speed",
     throttle: "Throttle",
-    drive: "Drive",
-    driveAwd: "all-wheel: the coupling sends torque forward",
-    driveRear: "rear-wheel: coupling open",
+    drive: "Coupling",
+    driveAwd: "current on: the ECU brings in the front wheels",
+    driveRear: "no current: normally the rear wheels drive",
     brake: "Brake",
     absVdc: "ABS / VDC",
-    note: "The wheels are read in turn, each about once a second: under hard acceleration or braking they can differ without any wheel spin.",
+    note: "The wheels are read in turn, each about once a second: under hard acceleration or braking they can differ without any wheel spin. The coupling current shows how hard the ECU engages it, not the share of torque at the front wheels: the manual gives no conversion from amperes to N·m.",
   },
 
   consultLive: {

@@ -615,6 +615,34 @@ refusal `7F A3 xx`; anything else is kept as raw bytes and nothing more is sent.
 the SAE J2012 conversion and the names from AT-5…6, BRC-41…43, TF-44. Never sent: `14` (clear) in any
 form, `17`/`18` or any other service.
 
+### 11.19 Research of 2026-12-08 (round 3): ETS coupling current and torque
+
+Question: can the share of torque at the front axle be shown from `1110` ETS SOLENOID? Answer: no.
+The report is kept privately; only facts with pages here.
+
+- TF-25, figure SDIA1844E: coupling torque rises in a straight line with current, from the origin,
+  with no numbers on either axis. The same figure appears in the Murano, M, G and even a 2015 Rogue
+  manual: a generic drawing. No N·m per ampere, no maximum torque, no current for 50:50 anywhere.
+- Coupling: transfer ETX13B (TF-61), electric controlled coupling 38760-CG000 (later 38760-CG01A,
+  ITB10-002, shared with AWD G35 and M). Supplier and torque rating unknown.
+- Reference values, MY2003 FX TF: ETS SOLENOID about 2.0 A under the LOCK test with the pedal pressed
+  (TF-42, TF-51, TF-59), 0.000 A with the pedal released (TF-56); coil about 2.45 Ω (TF-46, TF-60);
+  monitored current within about ±10 % of the command (TF-46). The 2004–2007 FX manuals give 0–2.4 A
+  with the pedal pressed (TF-21/27–30). Most seen on this car: 2.2 A.
+- TF-42 also: four wheel speeds about the speedometer when driving (agrees with the GPS check of
+  2026-12-07); ENG SPEED SIG STOP below 400 rpm, RUN above; ETS ACTUATOR OFF with the engine
+  stopped, ON running; battery 10–16 V; DIS-TIRE MONI in steps 0–4, 4–8, ≥ 8 mm. TF-45: LOCK switch
+  not fitted, mode always AUTO.
+- A front share would need, besides a real torque-versus-current map, the torque fed to the
+  transfer (engine torque × converter ratio × gear) and whether the coupling slips; with the
+  coupling locked the current only bounds the torque. AT-115 lists TCM monitor items ENGINE TORQUE,
+  ENG TORQUE D, INPUT TRQ S, INPUT TRQ L/P (N·m): leads for the unnamed TCM bytes, not checked.
+- AT-351 gives 3rd gear 1.417, the April 2003 specification sheet 1.472; the program shows the
+  measured ratio (`111C`), so the difference does not matter here.
+
+Since 0.32.3 the AWD view says only whether current is applied and shows amperes; it no longer says
+that the coupling sends torque forward.
+
 ### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
 
 Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).

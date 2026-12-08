@@ -12,7 +12,9 @@ const CIDS = [0x1202, 0x1203, 0x1204, 0x1205, 0x1110, 0x1109, 0x1301, 0x1305];
 const STALE_MS = 5000;
 /// A wheel this much faster or slower than the average of the four is marked.
 const MARK = 0.05;
-/// Full scale of the coupling bar; TF-42 gives about 2 A under its test condition.
+/// Full scale of the coupling bar, in amperes, not a torque share: TF-25 draws torque rising with
+/// current but without numbers; TF-42 gives about 2.0 A under its LOCK test condition, the 2004–2007
+/// FX manuals 0–2.4 A with the pedal pressed; 2.2 A is the most seen on the FX35.
 const COUPLING_FULL_A = 2.5;
 
 type Sample = { data: number[]; at: number };
