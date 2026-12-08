@@ -225,8 +225,22 @@ export const mockBackend: Backend = {
         0x1110: [spin > 1 ? 0x58 : 0x00], 0x1109: [phase < 3 ? 0xc8 : phase < 10 ? 0x30 : 0x00],
         0x1301: [phase > 15 ? 0x20 : 0x30, 0x30], 0x1305: [spin > 1 ? 0xc8 : 0xc0, 0xfd],
       };
+      // TCM demo: the same drive through the gears (ratios from AT-351), lock-up above 50 km/h in 5th.
+      const ratios = [3.54, 2.264, 1.472, 1.0, 0.834];
+      const p60 = (mockConsultT / 1000) % 60;
+      const tk = p60 < 30 ? p60 * 2.2 : (60 - p60) * 2.2;
+      const gear = tk < 12 ? 0 : tk < 25 ? 1 : tk < 38 ? 2 : tk < 50 ? 3 : 4;
+      const out = tk * 29;
+      const turb = out * ratios[gear];
+      const locked = gear === 4;
+      const eng = locked ? turb : turb + 250 - tk * 2;
+      const tcm: Record<number, number[]> = {
+        0x1101: [Math.round(tk)], 0x1102: [Math.round(tk)], 0x1103: [Math.round(out / 32)], 0x1104: [Math.round(turb / 32)],
+        0x1107: [Math.round(Math.max(650, eng) / 32)], 0x111c: [Math.round(ratios[gear] * 64)], 0x130b: [gear, 0xff],
+        0x1110: [locked ? 0x40 : 0x03], 0x110b: [0x41 + Math.floor(mockConsultT / 20000)],
+      };
       const data = unitData
-        ? (unit === "awd" ? awd[cid] : undefined) ?? unitData[cid] ?? (cid >= 0x1200 ? [0x00, 0x00] : [0x00])
+        ? (unit === "awd" ? awd[cid] : unit === "tcm" ? tcm[cid] : undefined) ?? unitData[cid] ?? (cid >= 0x1200 ? [0x00, 0x00] : [0x00])
         : cid === 0x1201
           ? [(rpm / 12.5) >> 8, Math.round(rpm / 12.5) & 0xff]
           : sw[cid] ?? (cid >= 0x1400 ? [0x00] : cid >= 0x1200 ? [0x01, 0x2c] : [0x81]);

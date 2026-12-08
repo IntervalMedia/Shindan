@@ -2,6 +2,8 @@
 // in this session, for the user to keep, print or save as PDF. Nothing new is read for it.
 
 import type { CodesInfo, ConnectInfo, ParamInfo, Series, TestsInfo } from "./api";
+import type { Check } from "./check";
+import type { CheckResults } from "./CheckWizard";
 import { analyse, IDLE_SPEC, TRIM_FLAG } from "./analyse";
 import { codeKind, codeTitle } from "./dtcTitles";
 import { ecuName, formatText, formatValue } from "./format";
@@ -22,6 +24,20 @@ export interface ReportInput {
   history: Series[];
   /// Why the report was made, e.g. "before clearing codes".
   note?: string;
+  /// Results of the car check, when the report is made from it.
+  checks?: CheckResults;
+}
+
+function checkTable(t: Dict, rows: Check[]): string {
+  const C = t.check;
+  return `<table>${rows
+    .map((c) => {
+      const value = c.name === "mil" ? (c.value === "on" ? C.milOn : C.milOff) : c.value;
+      const ref = c.name === "mil" ? C.milOff : c.ref;
+      const page = c.page || (c.name.startsWith("trim") ? C.ruleOfThumb : "");
+      return `<tr><td>${esc(C.names[c.name] ?? c.name)}</td><td class="code">${esc(value)}</td><td>${esc(ref)}</td><td><small>${esc(page)}</small></td><td><b>${esc(C.status[c.status])}</b></td></tr>`;
+    })
+    .join("")}</table>`;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
@@ -63,6 +79,21 @@ export function buildReport(r: ReportInput): string {
   if (conn.obdStandard !== null) rows.push([t.connected.standard, t.connected.standards[conn.obdStandard] ?? `0x${conn.obdStandard.toString(16)}`]);
   if (conn.o2Sensors) rows.push([t.connected.o2, conn.o2Sensors.join(", ")]);
   out.push(`<table class="kv">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>`);
+
+  if (r.checks) {
+    h2(t.check.title);
+    if (r.checks.codes) {
+      out.push(`<h3>${esc(t.check.codesTitle)}</h3>`);
+      out.push(checkTable(t, r.checks.codes));
+    }
+    for (const id of ["idle", "rev2000", "rev2500"] as const) {
+      const rows = r.checks.phases[id];
+      if (!rows) continue;
+      out.push(`<h3>${esc(t.check.phase[id].title)}</h3>`);
+      out.push(checkTable(t, rows));
+    }
+    p(t.check.note, "muted");
+  }
 
   h2(t.tabs.codes);
   if (!r.codes) p(R.notRead, "muted");

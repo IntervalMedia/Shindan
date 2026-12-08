@@ -46,8 +46,12 @@ should work the same way, since the protocols are standard; if you try one, plea
 - **Monitor readiness:** which self-tests the ECU has finished since codes were cleared (catalyst,
   EVAP, O2 sensors and more). Next to it, the manual's driving pattern: the program marks from live
   data which parts of it are done.
+- **Car check:** codes and readiness, then warm idle, 2,000 and 2,500 rpm. Each value is compared
+  with the manual (with the page): "normal", "out of range" or "no data", and a report at the end.
+  Handy before buying a used car, too.
 - **Analysis:** fuel trims by operating window (idle, 2500 rpm, driving) with hypothesis hints, idle
-  stability against the manual, warm-up, a fuel use estimate. Works for recorded drives too.
+  stability against the manual, warm-up, a fuel use estimate with a fill-up correction, 0–60, 0–100
+  and 60–100 km/h times. Works for recorded drives too.
 - **Report:** one HTML page with everything read (codes with titles, freeze frame, readiness, tests,
   values with references, analysis) — open, print or save as PDF. Before clearing codes the program
   saves one by itself. Recordings export to CSV.
@@ -56,7 +60,8 @@ should work the same way, since the protocols are standard; if you try one, plea
 - **Live data:** everything the ECU supports — engine speed, temperatures, fuel trims per bank, mass
   air flow, O2 sensors, timing, load, throttle. Charts of the last 15 minutes, two per chart, over a
   past recording for comparison. Air flow, load, timing and coolant show the FX35 manual's
-  reference with its page.
+  reference with its page. Fuel use (estimated from mass air flow): instant, per 100 km and the trip
+  average, in driving mode too.
 - **Your own alarms:** a limit for any value; the tile blinks and the program beeps.
 - **Driving mode:** four big numbers on a dark screen, or a tachometer and speedometer like the
   cluster's; marks with F1–F4.
@@ -83,6 +88,8 @@ A separate mode: "Switch to Consult II" after connecting. Read only as well.
   freeze frame and more.
 - **Transmission live data:** speeds, turbine and output shaft speed, gear ratio, gear, selector
   position, brake, manual mode.
+- **Transmission summary** below the live data: time in each gear, shifts and the speeds they happen
+  at, each gear's ratio against the manual, converter lock-up in 4th and 5th, ATF temperature.
 - **AWD live data:** all four wheel speeds, coupling current, throttle, brake, ABS/VDC signals.
 - **Drivetrain view tab:** the car from above: which wheel is faster or slower, how much current
   the coupling gets, whether torque goes to the front. You can see how the drive works when

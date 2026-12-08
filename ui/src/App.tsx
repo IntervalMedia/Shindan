@@ -4,6 +4,7 @@ import { activeAlarms, useAlarmSound, useAlarms } from "./alarms";
 import { asUiError, backend, inTauri, type TestsInfo, type CodesInfo, type ConnectInfo, type ConnectOptions, type LinkEvent, type Progress, type Series, type UiError } from "./api";
 import { Analysis } from "./Analysis";
 import { Codes } from "./Codes";
+import { CheckWizard, type CheckResults } from "./CheckWizard";
 import { buildReport, reportName } from "./report";
 import { Consult } from "./Consult";
 import { AwdView } from "./AwdView";
@@ -15,6 +16,7 @@ import { DriveCycleView } from "./DriveCycleView";
 import { Learn } from "./Learn";
 import { ecuName } from "./format";
 import { freshValues } from "./fresh";
+import { FUEL_NEEDS, FUEL_PARAMS, FuelTrip, isFuel, loadFactor, saveFactor } from "./fuel";
 import { dicts, initialLang, LANGS, paramName, saveLang, type Lang } from "./i18n";
 import { Live } from "./Live";
 import { ReadinessView } from "./Readiness";
@@ -37,7 +39,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"codes" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive" | "awd">("codes");
+  const [tab, setTab] = useState<"codes" | "check" | "readiness" | "tests" | "live" | "trends" | "analysis" | "consult" | "consultLive" | "awd">("codes");
   /// Consult II live data runs: the link is busy until it stops.
   const [consultLive, setConsultLive] = useState(false);
   // OBD live data: Start pressed, waiting for the backend.
@@ -45,6 +47,7 @@ export function App() {
   // Consult research mode (docs/protocol.md §11.12): off at every start of the program.
   const [research, setResearch] = useState(false);
   const [codes, setCodes] = useState<CodesInfo | null>(null);
+  const [checkResults, setCheckResults] = useState<CheckResults>({ codes: null, phases: {} });
   const [tests, setTests] = useState<TestsInfo | null>(null);
   const [reading, setReading] = useState(false);
   const [live, setLive] = useState(false);
@@ -82,6 +85,9 @@ export function App() {
   const cycle = useRef(new DriveCycle());
   const history = useRef(new Map<string, Series>());
   const now = useRef(0);
+  const fuelTrip = useRef(new FuelTrip());
+  const fuelFactor = useRef(loadFactor());
+  const [factor, setFactor] = useState(fuelFactor.current);
   const reads = useRef<number[]>([]);
 
   useEffect(() => {
@@ -91,7 +97,11 @@ export function App() {
         now.current = s.t;
         cycle.current.feed(s.t, s.values);
         reads.current.push(performance.now());
-        for (const [id, v] of s.values) {
+        // Fuel estimate: computed here from the newest MAF and speed whenever MAF arrives.
+        const val = (id: string) => s.values.find(([i]) => i === id)?.[1];
+        const maf = val("maf");
+        const fuel = maf === undefined ? [] : fuelTrip.current.feed(s.t, maf, val("speed") ?? latest.current.speed, fuelFactor.current);
+        for (const [id, v] of [...s.values, ...fuel]) {
           latest.current[id] = v;
           let h = history.current.get(id);
           if (!h) {
@@ -239,7 +249,7 @@ export function App() {
   };
 
   /// Report of what was read in this session (`suffix` and `note` say why it was made).
-  const saveReport = async (open: boolean, suffix = "", note?: string) => {
+  const saveReport = async (open: boolean, suffix = "", note?: string, checks?: CheckResults) => {
     if (!conn) return null;
     const html = buildReport({
       t,
@@ -251,6 +261,7 @@ export function App() {
       latest: freshValues(latest.current, history.current, now.current),
       history: [...history.current.values()],
       note,
+      checks,
     });
     return backend.saveFile("report", reportName(new Date(), suffix), html, open);
   };
@@ -259,6 +270,16 @@ export function App() {
     setError(null);
     try {
       const name = await saveReport(true);
+      if (name) setNotice(t.report.saved(name));
+    } catch (e) {
+      setError(asUiError(e));
+    }
+  };
+
+  const checkReport = async () => {
+    setError(null);
+    try {
+      const name = await saveReport(true, t.check.reportSuffix, t.check.reportNote, checkResults);
       if (name) setNotice(t.report.saved(name));
     } catch (e) {
       setError(asUiError(e));
@@ -279,10 +300,15 @@ export function App() {
     }
   };
 
-  const startLive = async () => {
+  const startLive = () => startLiveWith(selected);
+  /// Live data for these value ids (the Live tab's choice, or the car check's own set).
+  const startLiveWith = async (ids: string[]) => {
     if (!conn || starting) return;
     setStarting(true);
-    const pids = [...new Set(conn.params.filter((p) => selected.includes(p.id)).map((p) => p.pid))];
+    // The fuel estimate needs MAF and speed polled even when only its tile is chosen.
+    const needs = ids.some(isFuel) ? FUEL_NEEDS.filter((pid) => conn.params.some((p) => p.pid === pid)) : [];
+    const pids = [...new Set([...conn.params.filter((p) => ids.includes(p.id)).map((p) => p.pid), ...needs])];
+    fuelTrip.current.reset();
     history.current.clear();
     latest.current = {};
     setMarks([]);
@@ -343,7 +369,14 @@ export function App() {
   }, []);
 
   const codeCount = codes ? codes.ecus.reduce((n, e) => n + e.stored.length + e.pending.length, 0) : 0;
-  const polled = conn ? conn.params.filter((p) => selected.includes(p.id)) : [];
+  // The ECU's values plus the fuel estimate, when the ECU reports MAF.
+  const allParams = conn ? [...conn.params, ...(conn.params.some((p) => p.pid === 0x10) ? FUEL_PARAMS : [])] : [];
+  const polled = allParams.filter((p) => selected.includes(p.id));
+  const changeFactor = (v: number) => {
+    fuelFactor.current = v;
+    saveFactor(v);
+    setFactor(v);
+  };
   // While live data runs, only values that are still current count (no stale number on screen).
   const current = live ? freshValues(latest.current, history.current, now.current) : latest.current;
   const alarmed = live ? activeAlarms(alarms, current) : [];
@@ -514,7 +547,7 @@ export function App() {
             </section>
 
             <nav className="tabs">
-              {(mode === "consult" ? (["consultLive", "awd", "consult"] as const) : (["codes", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
+              {(mode === "consult" ? (["consultLive", "awd", "consult"] as const) : (["codes", "check", "readiness", "tests", "live", "trends", "analysis"] as const)).map((k) => (
                 // While Consult live data runs, its tab stays put: leaving it would leave the run without a Stop button.
                 <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)} disabled={mode === "consult" && consultLive && tab !== k}>
                   {t.tabs[k]}
@@ -527,6 +560,23 @@ export function App() {
             {tab === "codes" && (
               <Codes t={t} lang={lang} codes={codes} reading={reading} onRead={readCodes} live={live} onClear={clearCodes} />
             )}
+            {tab === "check" && (
+              <CheckWizard
+                t={t}
+                available={conn.params.map((p) => p.id)}
+                codes={codes}
+                reading={reading}
+                onReadCodes={readCodes}
+                live={live}
+                starting={starting}
+                onStart={startLiveWith}
+                onStop={stopLive}
+                history={history.current}
+                results={checkResults}
+                onResults={setCheckResults}
+                onReport={checkReport}
+              />
+            )}
             {tab === "consult" && <Consult t={t} lang={lang} live={live || consultLive} research={research} onResearch={setResearch} onError={setError} />}
             {tab === "awd" && <AwdView t={t} onError={setError} onRunning={setConsultLive} />}
             {tab === "consultLive" && <ConsultLive t={t} lang={lang} research={research} onError={setError} onRunning={setConsultLive} />}
@@ -534,7 +584,7 @@ export function App() {
             {tab === "analysis" && (
               <div className="panel">
                 <p className="fine">{t.analysis.hint}</p>
-                <Analysis t={t} series={[...history.current.values()]} />
+                <Analysis t={t} series={[...history.current.values()]} factor={factor} onFactor={changeFactor} />
               </div>
             )}
             {tab === "readiness" && (
@@ -554,7 +604,7 @@ export function App() {
             {tab === "live" && (
               <Live
                 t={t}
-                params={conn.params}
+                params={allParams}
                 selected={selected}
                 onSelect={setSelected}
                 live={live}

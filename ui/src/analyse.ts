@@ -79,7 +79,6 @@ export interface Fuel {
   coverage: number;
 }
 
-const lph = (maf: number) => (maf * 3600) / (FUEL.afr * FUEL.densityGperL);
 
 /// The value of `s` at time `t`: the last sample at or before `t`, if it is fresh enough.
 function at(s: Series | undefined, t: number, cursor: { i: number }, maxAge = MAX_AGE_MS): number | undefined {
@@ -127,7 +126,8 @@ const STATUS_AGE_MS = 60_000;
 /// not closed loop: those samples stay out of the trim windows.
 const closedLoop = (r: Row) => r.sys === 2 && (r.sys2 === undefined || r.sys2 === 2 || r.sys2 === 0);
 
-export function analyse(series: Series[]): Analysis {
+export function analyse(series: Series[], factor = 1): Analysis {
+  const lph = (maf: number) => ((maf * 3600) / (FUEL.afr * FUEL.densityGperL)) * factor;
   const by = new Map(series.map((s) => [s.id, s]));
   const need = ["rpm", "speed", "ect", "fuel_sys1", "stft1", "ltft1"];
   const missing = need.filter((id) => !by.get(id)?.t.length);

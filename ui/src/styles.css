@@ -1689,6 +1689,7 @@ button.primary.danger {
   margin: 18px 0 4px;
 }
 .analysis td.flag,
+.tcm-summary .flag,
 .analysis .flag {
   color: var(--accent);
   font-weight: 600;
@@ -2084,4 +2085,60 @@ button.busy {
   stroke: var(--card);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+/* Fuel correction factor and transmission summary. */
+.fuel-factor input {
+  width: 84px;
+  margin-left: 8px;
+}
+.tcm-summary {
+  margin-top: 18px;
+}
+.shift-pair {
+  display: inline-block;
+  margin-right: 14px;
+  white-space: nowrap;
+}
+
+/* Car check. */
+.check-step {
+  border-top: 1px solid var(--line, #d8d0c4);
+  padding: 14px 0 6px;
+}
+.check-step h3 {
+  margin: 0 0 4px;
+}
+.check-progress {
+  width: 180px;
+  height: 10px;
+  background: var(--paper-2);
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+.check-progress i {
+  display: block;
+  height: 100%;
+  background: var(--main);
+  transition: width 0.3s;
+}
+.check-table td:first-child {
+  width: 34%;
+}
+.check-status {
+  padding: 2px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--paper-2);
+}
+.check-status.ok {
+  background: #d7e6d2;
+  color: #2f5a2a;
+}
+.check-status.warn {
+  background: #f0d9b5;
+  color: #7a4a10;
+}
+.check-status.info {
+  background: #dfe6ee;
+  color: #34506b;
 }

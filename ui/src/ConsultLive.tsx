@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { asUiError, backend, type UiError } from "./api";
 import { DEFAULT_LIVE, expectedLength, hexBytes, hexCid, LIVE_CIDS, PRESETS, UNIT_CIDS, unitPresets, type CidInfo, type Unit } from "./consultCids";
 import { OFFSETS, StallWatch, valueAt, type StallEvent } from "./stall";
+import { TcmStats } from "./tcmStats";
+import { TcmSummary } from "./TcmSummary";
 import { unitName, type Dict, type Lang } from "./i18n";
 import { localize } from "./cidLabels";
 import { UnitCards } from "./UnitCards";
@@ -72,6 +74,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
   const [, setTick] = useState(0);
   const [events, setEvents] = useState<StallEvent[]>([]);
   const watch = useRef<StallWatch | null>(null);
+  const tcm = useRef(new TcmStats());
+  const [tcmShown, setTcmShown] = useState(false);
   watch.current ??= new StallWatch((e) => {
     setEvents((list) => (list.includes(e) ? [...list] : [e, ...list]));
     if (!e.open && !e.file) {
@@ -91,6 +95,7 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
       backend.onConsultSample((s) => {
         if (!runningRef.current) return;
         if (unitRef.current === "ecm") watch.current?.add(s);
+        if (unitRef.current === "tcm") tcm.current.add(s.t, s.cid, s.data);
         latest.current.set(s.cid, { t: s.t, data: s.data, at: performance.now() });
         times.current.push(performance.now());
         if (times.current.length > 50) times.current.shift();
@@ -135,6 +140,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     latest.current.clear();
     times.current = [];
     watch.current?.reset();
+    tcm.current.reset();
+    setTcmShown(unit === "tcm");
     try {
       const order = list.filter((c) => selected.includes(c.cid)).map((c) => hexCid(c.cid));
       unitRef.current = unit;
@@ -224,6 +231,8 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
           );
         })}
       </div>
+
+      {tcmShown && unit === "tcm" && tcm.current.samples > 0 && <TcmSummary t={t} s={tcm.current} />}
 
       {events.length > 0 && (
         <div className="stalls">

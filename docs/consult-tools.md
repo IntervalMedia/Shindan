@@ -52,3 +52,36 @@ fuel = air / 14.7 (stoichiometric petrol), at 0.745 kg/L. Shown with the word "e
 assumptions: idle in L/h (median), driving in L/100 km (fuel / distance over moving closed-loop
 samples, at least 1 km), the litres and kilometres counted, and the share of the recording they
 cover. Open loop (warm-up, full load, fuel cut) is left out, so the total is a lower bound.
+
+**Live (since 0.34.0).** The same formula on every MAF reading, in all conditions: `fuel_lph` (L/h),
+`fuel_l100` (from 5 km/h) and `fuel_trip` (litres over kilometres since live data started, from
+0.5 km). Virtual values: never polled; choosing one polls MAF and speed. On overrun the ECU cuts fuel
+while air still flows, so the live figure reads high there and low at full throttle. A correction
+factor (0.5–1.5, default 1.00, kept in the program) set from fill-ups scales every fuel figure.
+
+## Car check (OBD, since 0.34.0)
+
+Codes (`03`, `07`, `01`) and three phases on live data, each with its own small set of values so the
+ones that matter are read often: warm idle 60 s (rpm 400–1000, standing, coolant > 70 °C), 2,000 rpm
+30 s (window 1,850–2,150; rpm, timing, front O2 sensors), 2,500 rpm 15 s (2,350–2,650; rpm, MAF,
+load). Only time inside the conditions counts; a phase ends by itself. References: idle 650 ± 50 rpm
+(EC-98), MAF, load and timing (EC-139), O2 sensors at 2,000 rpm switching between 0–0.3 V and
+0.6–1.0 V more than 5 times in 10 s and never above 1.0 V (EC-138, EC-224); trims ±10 % is a rule
+of thumb. An O2 result with fewer than 3 readings a second is "no data", not "out of range".
+
+## Acceleration times (OBD analysis, since 0.34.0)
+
+From vehicle speed (OBD `0D`): 0–60 and 0–100 from the last reading at 0 km/h, 60–100 from the
+crossing of 60; crossings interpolated between readings. A run ends when the speed drops 3 km/h
+below its peak or readings stop for 2 s. Each time carries the longest gap between readings in the
+run as its accuracy.
+
+## Transmission summary (Consult II TCM, since 0.34.0)
+
+Built from the run's own readings: time per gear from `130B`; shifts on each change of `130B` with
+`1101`; ratio `111C` in a gear held for 2 s above 10 km/h, kept only if the next `130B` reading still
+shows that gear, against AT-351 (3rd 1.472 from the April 2003 specification sheet, since AT-351's
+1.417 disagrees with the 1.48 measured); lock-up in 4th/5th above 50 km/h from `1107` − `1104`
+(locked within ±64 rpm), `1110` and `110B` as candidates. Values are paired only when both are at most
+2 s old, so the full 47-CID list (5.7 s a cycle) gives shifts and times but no ratios; the set
+"transmission summary" reads 7 values about once a second.

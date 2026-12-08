@@ -1,18 +1,37 @@
+import { useState } from "react";
+
+import { findRuns } from "./accel";
 import type { Series } from "./api";
 import { analyse, FUEL, IDLE_SPEC, TRIM_FLAG, WARM_C, WARM_PAGE, type Window } from "./analyse";
+import { clock } from "./format";
+import { FACTOR_MAX, FACTOR_MIN, loadFactor, saveFactor } from "./fuel";
 import { paramName, type Dict } from "./i18n";
 
 interface Props {
   t: Dict;
   series: Series[];
+  /// The owner's fuel correction factor; kept by the caller when given.
+  factor?: number;
+  onFactor?(v: number): void;
 }
 
 const f1 = (v: number | null) => (v === null ? "—" : v.toFixed(1));
 const f0 = (v: number | null) => (v === null ? "—" : v.toFixed(0));
 const off = (v: number | null) => v !== null && Math.abs(v) >= TRIM_FLAG;
 
-export function Analysis({ t, series }: Props) {
-  const a = analyse(series);
+export function Analysis({ t, series, factor: given, onFactor }: Props) {
+  const [own, setOwn] = useState(loadFactor);
+  const factor = given ?? own;
+  const setFactor = (v: number) => {
+    if (!(v >= FACTOR_MIN && v <= FACTOR_MAX)) return;
+    if (onFactor) onFactor(v);
+    else {
+      saveFactor(v);
+      setOwn(v);
+    }
+  };
+  const a = analyse(series, factor);
+  const runs = findRuns(series.find((s) => s.id === "speed"));
   const A = t.analysis;
   const rows: [string, string, Window][] = [
     [A.idle, A.idleWhen, a.idle],
@@ -121,6 +140,47 @@ export function Analysis({ t, series }: Props) {
       ) : (
         <p className="empty">{A.fuelNone}</p>
       )}
+      <label className="fuel-factor">
+        {A.factor}
+        <input
+          type="number"
+          min={FACTOR_MIN}
+          max={FACTOR_MAX}
+          step={0.01}
+          defaultValue={factor.toFixed(2)}
+          key={factor}
+          onBlur={(e) => setFactor(Number(e.target.value))}
+          onKeyDown={(e) => e.key === "Enter" && setFactor(Number((e.target as HTMLInputElement).value))}
+        />
+      </label>
+      <p className="fine">{A.factorNote}</p>
+
+      <h3>{A.accelTitle}</h3>
+      {runs.length > 0 ? (
+        <table className="tests-table">
+          <thead>
+            <tr>
+              <th>{A.accelRun}</th>
+              <th className="num">{A.accelTime}</th>
+              <th className="num">{A.accelGap}</th>
+              <th className="num">{A.accelAt}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((r) => (
+              <tr key={`${r.kind}-${r.at}`}>
+                <td>{r.kind} {A.kmh}</td>
+                <td className="num">{r.time.toFixed(1)} {A.s}</td>
+                <td className="num">± {r.gap.toFixed(1)} {A.s}</td>
+                <td className="num">{clock(r.at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="empty">{A.accelNone}</p>
+      )}
+      <p className="fine">{A.accelNote}</p>
     </div>
   );
 }
