@@ -35,6 +35,8 @@ export interface Check {
   ref: string;
   page: string;
   status: Status;
+  /// O2 switching rows: the numbers, worded by the interface.
+  o2?: { per10: number; min: number; max: number; rate: number };
 }
 
 /// O2 sensor switching [EC-138 Data Monitor reference; EC-224 voltage check]: at 2,000 rpm, warm, no
@@ -169,10 +171,11 @@ export function phaseChecks(p: Phase, by: Map<string, Series>, d: PhaseData): Ch
       const status: Status = v.length === 0 ? "unknown" : per10 > O2.per10s && shapeOk ? "ok" : rate < 3 ? "unknown" : "warn";
       out.push({
         name: `o2b${b}`,
-        value: v.length === 0 ? "—" : `${per10.toFixed(1)} / 10 s · ${min!.toFixed(2)}–${max!.toFixed(2)} V · ${rate.toFixed(1)}/s`,
-        ref: `> ${O2.per10s} / 10 s; ${O2.low}–${O2.high}–${O2.max} V`,
+        value: "—",
+        ref: "",
         page: O2.pages,
         status,
+        o2: v.length === 0 ? undefined : { per10, min: min!, max: max!, rate },
       });
     }
   } else {

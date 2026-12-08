@@ -38,6 +38,9 @@ should work the same way, since the protocols are standard; if you try one, plea
 4. Choose the port and press **Connect**. The program finds the protocol itself and reads codes and
    readiness right away. For live data: **Live data → Start**.
 
+How to connect, what each tab does and how to read the results: the
+[user guide](docs/guide.en.md).
+
 ## What it does
 
 - **Codes:** confirmed and pending, with SAE titles in three languages (Nissan P1xxx codes from the
@@ -72,6 +75,8 @@ should work the same way, since the protocols are standard; if you try one, plea
   folder, not for good). If the link drops, the program restores it by itself for up to a minute
   and the recording goes on.
 - **Русский, English, 日本語.**
+
+![Car check](docs/images/check-en.png)
 
 ![Live data](docs/images/live-en.png)
 
@@ -111,6 +116,10 @@ A separate mode: "Switch to Consult II" after connecting. Read only as well.
 ![Consult II live data](docs/images/consult-en.png)
 
 ![Drivetrain view](docs/images/awd-en.png)
+
+![Transmission summary](docs/images/tcm-en.png)
+
+![ABS/VDC standing (research mode)](docs/images/abs-en.png)
 
 ## If something does not work
 

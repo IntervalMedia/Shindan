@@ -32,8 +32,8 @@ function checkTable(t: Dict, rows: Check[]): string {
   const C = t.check;
   return `<table>${rows
     .map((c) => {
-      const value = c.name === "mil" ? (c.value === "on" ? C.milOn : C.milOff) : c.value;
-      const ref = c.name === "mil" ? C.milOff : c.ref;
+      const value = c.name === "mil" ? (c.value === "on" ? C.milOn : C.milOff) : c.o2 ? C.o2Value(c.o2.per10.toFixed(1), c.o2.min.toFixed(2), c.o2.max.toFixed(2), c.o2.rate.toFixed(1)) : c.value;
+      const ref = c.name === "mil" ? C.milOff : c.name.startsWith("o2") ? C.o2Ref : c.ref;
       const page = c.page || (c.name.startsWith("trim") ? C.ruleOfThumb : "");
       return `<tr><td>${esc(C.names[c.name] ?? c.name)}</td><td class="code">${esc(value)}</td><td>${esc(ref)}</td><td><small>${esc(page)}</small></td><td><b>${esc(C.status[c.status])}</b></td></tr>`;
     })

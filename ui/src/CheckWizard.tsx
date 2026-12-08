@@ -37,8 +37,8 @@ export function CheckRows({ t, rows }: { t: Dict; rows: Check[] }) {
         {rows.map((c) => (
           <tr key={c.name}>
             <td>{C.names[c.name] ?? c.name}</td>
-            <td className="num">{c.name === "mil" ? (c.value === "on" ? C.milOn : C.milOff) : c.value}</td>
-            <td className="num muted">{c.name === "mil" ? C.milOff : c.ref}</td>
+            <td className="num">{c.name === "mil" ? (c.value === "on" ? C.milOn : C.milOff) : c.o2 ? C.o2Value(c.o2.per10.toFixed(1), c.o2.min.toFixed(2), c.o2.max.toFixed(2), c.o2.rate.toFixed(1)) : c.value}</td>
+            <td className="num muted">{c.name === "mil" ? C.milOff : c.name.startsWith("o2") ? C.o2Ref : c.ref}</td>
             <td className="muted">{c.page || (c.name.startsWith("trim") ? C.ruleOfThumb : "")}</td>
             <td>
               <span className={`check-status ${c.status}`}>{C.status[c.status]}</span>
