@@ -370,7 +370,7 @@ const ABS_BITS: Record<number, Record<number, L>> = {
     4: L("Реле актуатора", "Actuator relay", "アクチュエーターリレー"),
     5: L("Лампа VDC OFF", "VDC OFF lamp", "VDC OFFランプ"),
     6: L("Кнопка VDC OFF", "VDC OFF switch", "VDC OFFスイッチ"),
-    7: L("Лампа SLIP или EBD?", "SLIP or EBD lamp?", "SLIPまたはEBDランプ？"),
+    7: L("Лампа SLIP или EBD?", "SLIP or EBD lamp?", "SLIPまたはEBDランプ"),
   },
   0x1306: {
     0: L("EBD работает", "EBD operating", "EBD作動"),
@@ -383,7 +383,7 @@ const ABS_BITS: Record<number, Record<number, L>> = {
     7: L("Отказ VDC", "VDC failure", "VDC故障"),
   },
   0x1309: { 7: L("Прокрутка стартером", "Cranking", "クランキング") },
-  0x130d: { 1: L("Уровень тормозной жидкости", "Brake fluid level", "ブレーキ液面"), 2: L("Стояночный тормоз?", "Parking brake?", "パーキングブレーキ？") },
+  0x130d: { 1: L("Уровень тормозной жидкости", "Brake fluid level", "ブレーキ液面"), 2: L("Стояночный тормоз?", "Parking brake?", "パーキングブレーキ") },
   0x1310: { 7: L("Запрос: отказ полного привода", "AWD failure request", "4WD故障要求") },
   0x1313: { 2: L("Полный привод (1) / задний (0)", "AWD (1) / 2WD (0)", "4WD（1）/2WD（0）") },
 };
