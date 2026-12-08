@@ -16,6 +16,11 @@ const MARK = 0.05;
 /// current but without numbers; TF-42 gives about 2.0 A under its LOCK test condition, the 2004–2007
 /// FX manuals 0–2.4 A with the pedal pressed; 2.2 A is the most seen on the FX35.
 const COUPLING_FULL_A = 2.5;
+/// Rough estimate of the front share, asked for by the owner and always shown as an estimate: torque
+/// grows in proportion to current (TF-25), about 2.0 A is the LOCK state (TF-42), and LOCK is direct
+/// four-wheel drive, nominally 50:50 (TF-26). So share ≈ 50 % × current / 2.0 A, at most 50 %. It
+/// ignores load: with little torque at the rear a small current may already lock the coupling.
+const LOCK_A = 2.0;
 
 type Sample = { data: number[]; at: number };
 
@@ -114,6 +119,7 @@ export function AwdView({ t, onError, onRunning }: Props) {
   const fmt = (v: number | undefined) => (v === undefined ? "—" : v.toFixed(0));
   const coupling = ets === undefined ? 0 : Math.min(1, ets / COUPLING_FULL_A);
   const engaged = ets !== undefined && ets >= 0.1;
+  const front = ets === undefined ? undefined : Math.round(50 * Math.min(1, ets / LOCK_A));
 
   // Wheel geometry in the drawing (front at the top).
   const W = { fl: [103, 70], fr: [283, 70], rl: [103, 300], rr: [283, 300] } as const;
@@ -198,11 +204,20 @@ export function AwdView({ t, onError, onRunning }: Props) {
             <span>{A.drive}</span>
             <b>{ets === undefined ? "—" : engaged ? A.driveAwd : A.driveRear}</b>
           </div>
+          <div className="awd-row">
+            <span>{A.split}</span>
+            <span className="awd-bar awd-split">
+              <i style={{ width: `${front ?? 0}%` }} />
+            </span>
+            <span className="num">{front === undefined ? "—" : `≈ ${front} : ${100 - front}`}</span>
+            <span className="tag">{A.estimate}</span>
+          </div>
           <div className="awd-flags">
             <span className={`awd-flag ${braking ? "on brake" : ""}`}>{A.brake}</span>
             <span className={`awd-flag ${absVdc ? "on warn" : ""}`}>{A.absVdc}</span>
           </div>
           <p className="fine">{A.note}</p>
+          <p className="fine">{A.splitNote}</p>
         </div>
       </div>
     </div>

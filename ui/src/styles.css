@@ -2057,6 +2057,10 @@ button.busy {
   background: var(--main);
   transition: width 0.3s;
 }
+/* Front share (left, main colour) against the rear (the rest). */
+.awd-split {
+  background: #c9bfae;
+}
 .awd-flags {
   display: flex;
   gap: 8px;

@@ -643,6 +643,11 @@ The report is kept privately; only facts with pages here.
 Since 0.32.3 the AWD view says only whether current is applied and shows amperes; it no longer says
 that the coupling sends torque forward.
 
+At the owner's request (0.33.0) the view also shows a rough front : rear figure, always tagged as an
+estimate: front ≈ 50 % × `1110` / 2.0 A, at most 50 %. Each step has a page (TF-25 proportional,
+TF-42 about 2.0 A in LOCK, TF-26 LOCK = direct 4WD, 50:50), the combination does not; it ignores
+load and slip, so it shows when and how much the ECU brings in the front, not the torque split.
+
 ### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
 
 Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).
