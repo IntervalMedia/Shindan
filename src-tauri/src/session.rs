@@ -95,6 +95,8 @@ enum Cmd {
     Probe(consult::Kind, Sender<CmdResult<ProbeInfo>>),
     /// C-16: fault codes of one ECU with `A3`.
     ConsultCodes(u8, Sender<CmdResult<UnitCodes>>),
+    /// C-19: clear one unit's codes with `14` (A3 before and after).
+    ConsultClear(u8, Sender<CmdResult<UnitClear>>),
     Tests(Sender<CmdResult<TestsInfo>>),
     Cvn(Sender<CmdResult<Vec<String>>>),
     /// ECU address, CIDs, record.
@@ -622,6 +624,8 @@ pub async fn consult_live_start(
         None => consult::ECM,
         Some("tcm") => consult::TCM,
         Some("awd") => consult::AWD,
+        // C-18: the ABS, car standing only (research mode in the interface).
+        Some("abs") => consult::ABS,
         Some(other) => return Err(ui_error("cid-range", format!("no live data for {other}"))),
     };
     let (_, allowed) = consult::live_list(ecu).ok_or_else(|| ui_error("cid-range", "no live list"))?;
@@ -681,8 +685,19 @@ fn run_consult_live<L: Link>(
     record: bool,
     reply: Sender<CmdResult<Option<String>>>,
 ) -> bool {
-    // C-14/C-15: the TCM and AWD ECU standing or driving (docs/protocol.md §11.16); the ABS has no
-    // live list at all.
+    // C-14/C-15: the TCM and AWD ECU standing or driving (docs/protocol.md §11.16). C-18: the ABS
+    // only with the car standing, checked over OBD before anything goes to the ABS.
+    if ecu == consult::ABS {
+        let refused = match vehicle_speed(client, ctx) {
+            Some(0) => None,
+            Some(v) => Some(format!("{v} km/h")),
+            None => Some("no speed from OBD".into()),
+        };
+        if let Some(why) = refused {
+            let _ = reply.send(Err(ui_error("not-standing", why)));
+            return false;
+        }
+    }
     let unit = if ecu == consult::ECM {
         String::new()
     } else {
@@ -749,6 +764,7 @@ fn run_consult_live<L: Link>(
         // list read many times on the car is most likely a glitch on the line while driving. The
         // session is opened again (with the ID check); too many glitches in a row stop the run.
         let mut glitches: Vec<Instant> = Vec::new();
+        let mut abs_moving = false;
         'run: loop {
             if active.is_empty() {
                 break 'run;
@@ -765,7 +781,19 @@ fn run_consult_live<L: Link>(
                             let _ = writeln!(w, "{t};{cid:04X};{hex};ok");
                             written += 1;
                         }
+                        // C-18: a wheel turning ends ABS live data at once (with `82`).
+                        let moving = ecu == consult::ABS
+                            && consult::ABS_WHEEL_CIDS.contains(&cid)
+                            && data.first().is_some_and(|&v| v > 0);
                         let _ = ctx.app.emit("consult-sample", ConsultSample { t, cid, data });
+                        if moving {
+                            abs_moving = true;
+                            error = Some(ui_error(
+                                "consult-abs-moving",
+                                format!("CID {cid:04X} above 0 km/h"),
+                            ));
+                            break 'run;
+                        }
                     }
                     Ok(consult::Reply::Negative(code)) => {
                         // Gaps stay in the recording: a refusal is not a value. A refused CID is
@@ -790,6 +818,11 @@ fn run_consult_live<L: Link>(
                         glitches.retain(|g| now.duration_since(*g) < LIVE_GLITCH_WINDOW);
                         glitches.push(now);
                         let what = format!("the {} gave no valid answer to CID {cid:04X}", unit_name(ecu));
+                        // C-18: the ABS gets no reconnect; the first bad answer ends the run.
+                        if ecu == consult::ABS {
+                            error = Some(ui_error("consult-live-abort", what));
+                            break 'run;
+                        }
                         if glitches.len() > LIVE_GLITCHES {
                             error = Some(ui_error(
                                 "consult-live-abort",
@@ -815,7 +848,7 @@ fn run_consult_live<L: Link>(
                 }
             }
         }
-        consult::close_live(client.bus_mut(), &live, error.is_none());
+        consult::close_live(client.bus_mut(), &live, error.is_none() || abs_moving);
         if let Some(mut w) = csv.take() {
             let _ = w.flush();
             drop(w);
@@ -1155,6 +1188,161 @@ pub async fn consult_codes(state: State<'_, AppState>, unit: String) -> CmdResul
         other => return Err(ui_error("internal", format!("unknown unit {other}"))),
     };
     ask(state, move |reply| Cmd::ConsultCodes(ecu, reply)).await?
+}
+
+/// C-19 (research mode in the interface): clear one unit's own codes over Consult, after the user
+/// confirmed it. Not the ECM (OBD `04` clears it).
+#[tauri::command]
+pub async fn consult_clear(state: State<'_, AppState>, unit: String) -> CmdResult<UnitClear> {
+    let ecu = match unit.as_str() {
+        "tcm" => consult::TCM,
+        "awd" => consult::AWD,
+        "abs" => consult::ABS,
+        other => return Err(ui_error("internal", format!("no Consult clearing for {other}"))),
+    };
+    ask(state, move |reply| Cmd::ConsultClear(ecu, reply)).await?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitClear {
+    unit: String,
+    answered: bool,
+    /// Codes before, `None` when the answer did not split into records or there was none.
+    before: Option<Vec<UnitCode>>,
+    /// `54` came back.
+    cleared: bool,
+    /// `7F 14 xx`: the code.
+    refused: Option<u8>,
+    /// The answer to `14` as received, or why there was none.
+    clear_raw: Option<String>,
+    after: Option<Vec<UnitCode>>,
+    report: String,
+}
+
+fn unit_codes(list: &Option<(u8, Vec<Vec<u8>>)>) -> Option<Vec<UnitCode>> {
+    list.as_ref().map(|(_, records)| {
+        records
+            .iter()
+            .map(|r| UnitCode {
+                code: consult::dtc_text(r[0], r[1]),
+                bytes: hex(r),
+            })
+            .collect()
+    })
+}
+
+fn reply_text(r: &Option<consult::Reply>, sid: u8) -> String {
+    match r {
+        Some(consult::Reply::Positive(d)) => hex(d),
+        Some(consult::Reply::Negative(code)) => format!("7F {sid:02X} {code:02X}"),
+        Some(consult::Reply::Failed(why)) => why.clone(),
+        Some(consult::Reply::Silent) => "no answer".into(),
+        None => "not sent".into(),
+    }
+}
+
+/// C-19 with the manual's conditions: the car standing; the TCM with the engine stopped (AT-50),
+/// the ABS and AWD ECU with the engine running after a restart (BRC-40, TF-44).
+fn run_clear<L: Link>(client: &mut Client<L>, ctx: &Context, ecu: u8) -> (CmdResult<UnitClear>, bool) {
+    match vehicle_speed(client, ctx) {
+        Some(0) => {}
+        Some(v) => return (Err(ui_error("not-standing", format!("{v} km/h"))), false),
+        None => return (Err(ui_error("not-standing", "no speed from OBD")), false),
+    }
+    let rpm = engine_rpm(client, ctx);
+    if ecu == consult::TCM {
+        match rpm {
+            Some(0) => {}
+            Some(r) => return (Err(ui_error("engine-running-clear", format!("{r} rpm"))), false),
+            None => return (Err(ui_error("engine-running-clear", "no rpm from OBD")), false),
+        }
+    } else {
+        match rpm {
+            Some(r) if r >= 400 => {}
+            Some(r) => return (Err(ui_error("engine-stopped-clear", format!("{r} rpm"))), false),
+            None => return (Err(ui_error("engine-stopped-clear", "no rpm from OBD")), false),
+        }
+    }
+    let name = unit_name(ecu);
+    applog::write(&format!("Consult II {name} clear (14): confirmed by the user"));
+    let result = consult::clear_codes(client.bus_mut(), ctx.wake, ecu);
+    let aborted = match &result {
+        Ok(c) => matches!(c.end, consult::End::PortError(_)),
+        Err(_) => false,
+    };
+    if !aborted {
+        for _ in 0..3 {
+            if client
+                .reconnect(ctx.protocol, ctx.wake, ctx.key_bytes, ctx.info.ecu)
+                .is_ok()
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+    let c = match result {
+        Ok(c) => c,
+        Err(e) => {
+            applog::write(&format!("Consult II {name} clear: {e}"));
+            return (Err(e.into()), false);
+        }
+    };
+    let cleared = matches!(&c.clear, Some(consult::Reply::Positive(d)) if d.first() == Some(&0x54));
+    let refused = match &c.clear {
+        Some(consult::Reply::Negative(code)) => Some(*code),
+        _ => None,
+    };
+    let before = unit_codes(&c.before_list);
+    let after = unit_codes(&c.after_list);
+    let list = |l: &Option<Vec<UnitCode>>| match l {
+        Some(v) if v.is_empty() => "none".to_string(),
+        Some(v) => v
+            .iter()
+            .map(|u| format!("{} ({})", u.code, u.bytes))
+            .collect::<Vec<_>>()
+            .join(", "),
+        None => "not split into records".into(),
+    };
+    let mut text = format!(
+        "Shindan {} - Consult II clearing (14), {name}\r\nTime: {}\r\nConfirmed by the user.\r\n\r\n",
+        env!("CARGO_PKG_VERSION"),
+        Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+    );
+    text.push_str(&match c.tester {
+        Some(t) => format!("session: ECU {ecu:02X}, tester {t:02X}\r\n"),
+        None => "session: no answer\r\n".into(),
+    });
+    if c.tester.is_some() {
+        text.push_str(&format!("A3 before -> {}\r\n", reply_text(&c.before, 0xA3)));
+        text.push_str(&format!("codes before: {}\r\n", list(&before)));
+        text.push_str(&format!("14 -> {}\r\n", reply_text(&c.clear, 0x14)));
+        text.push_str(&format!("A3 after -> {}\r\n", reply_text(&c.after, 0xA3)));
+        text.push_str(&format!("codes after: {}\r\n", list(&after)));
+    }
+    text.push_str(&format!("end: {:?}\r\n", c.end));
+    let file = format!("{} {name} clear.txt", Local::now().format("%Y-%m-%d %H-%M-%S"));
+    if let Ok(dir) = files::app_dir(&ctx.app, CONSULT_DIR) {
+        let _ = std::fs::write(dir.join(&file), &text);
+    }
+    applog::write(&format!(
+        "Consult II {name} clear (14): {}, report {file}",
+        reply_text(&c.clear, 0x14)
+    ));
+    (
+        Ok(UnitClear {
+            unit: name.to_lowercase(),
+            answered: c.tester.is_some(),
+            before,
+            cleared,
+            refused,
+            clear_raw: c.tester.map(|_| reply_text(&c.clear, 0x14)),
+            after,
+            report: file,
+        }),
+        aborted,
+    )
 }
 
 #[derive(Serialize)]
@@ -1644,6 +1832,9 @@ fn restore<L: Link>(
                 Cmd::ConsultCodes(_, reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
+                Cmd::ConsultClear(_, reply) => {
+                    let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
+                }
                 Cmd::Tests(reply) => {
                     let _ = reply.send(Err(ui_error("no-answer", "the link is being restored")));
                 }
@@ -1856,6 +2047,20 @@ fn run<L: Link>(mut client: Client<L>, rx: Receiver<Cmd>, ctx: Context) {
                 };
                 quiet_since = Instant::now();
                 let _ = reply.send(r);
+            }
+            Some(Cmd::ConsultClear(ecu, reply)) => {
+                let (r, aborted) = if live.is_some() {
+                    (Err(ui_error("busy", "live data is running")), false)
+                } else {
+                    run_clear(&mut client, &ctx, ecu)
+                };
+                quiet_since = Instant::now();
+                keep_alive_misses = 0;
+                let _ = reply.send(r);
+                if aborted {
+                    end_after_abort(&ctx);
+                    break;
+                }
             }
             Some(Cmd::ConsultCodes(ecu, reply)) => {
                 let (r, aborted) = if live.is_some() {

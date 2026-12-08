@@ -648,6 +648,51 @@ estimate: front ≈ 50 % × `1110` / 2.0 A, at most 50 %. Each step has a page (
 TF-42 about 2.0 A in LOCK, TF-26 LOCK = direct 4WD, 50:50), the combination does not; it ignores
 load and slip, so it shows when and how much the ECU brings in the front, not the torque split.
 
+### 11.20 C-18: ABS/VDC live data, car standing only
+
+**Approved 2026-12-08, since 0.35.0.** Research mode only. The same opening as C-14: wake from `FC`,
+`1A 81` must name `CG100`, then `22 hh ll 04 01` only for the 33 CIDs the unit listed itself (§11.13),
+`82` at the end.
+
+- Before anything goes to the ABS: OBD `0D` must read 0 km/h; otherwise nothing is sent.
+- Any of `1102`–`1105` (believed to be the wheel speeds, A km/h) above 0 ends the run at once, with
+  `82`. No reconnect for the ABS: the first bad answer ends the run.
+- BRC-40: the lamps light while a tester talks to the unit; the Almera manual says ABS/TCS/ESP control
+  is suspended in data monitor mode. The interface says so and asks for an ignition off/on before
+  driving.
+- Names and formulas from the research of 2026-12-08 (a commercial profile for a Nissan K-line ABS at
+  `28`, BRC-36…46), all candidates: `1102`–`1105` wheels FL, FR, RL, RR (A km/h); `1115` accelerator
+  A × 0.5 %; `1117` lateral S8 × 0.19 m/s²; `1118` supply A × 0.078 V; `111A` longitudinal
+  A × 0.01 − 1.28 g; `1201` U16 × 6.25, `1202` U16 × 3.125 rpm; `1208` steering S16 × 0.1°; `1209`
+  pressure S16 × 0.3255 (unit unknown); `120C`–`120F` wheel rpm U16 × 1365/32768; `1210` yaw
+  S16 × 0.2715 °/s; `1307` gear (A & 7) + 1; switches `1301`, `1302` (valves), `1303` (lamps, relays,
+  stop lamp, VDC OFF), `1306` (operation and failure of EBD/ABS/TCS/VDC), `1308`, `1309` b7 cranking,
+  `130D`, `130F` lever one-hot, `1310`, `1312`, `1313`. Sanity on the stationary bytes of 2026-12-05:
+  `1118` 94 → 11.5 V, `111A` 80 → 0 g, `1208` 00 0A → +1.0°.
+
+Car test (standing): turn the wheel lock to lock (`1208`, ±756° in BRC-36), press the brake (`1209`,
+`1303` b1), with the engine off press the accelerator (`1115`), with the engine running shift
+P-R-N-D on the brake (`130F`, `1307`, `1308`), press VDC OFF (`1303` b5/b6), compare `1118` with a
+multimeter and `1202` with the tachometer. Note whether the lamps light when the session opens.
+
+### 11.21 C-19: clearing fault codes over Consult (TCM, AWD, ABS)
+
+**Approved 2026-12-08, since 0.35.0.** Research mode, after reading the codes, with a confirmation.
+One session: wake, `1A 81` (`CL101` / `CG100`), `A3`, `14` once, `A3`, `82`. `14` alone is the only
+form seen on a Nissan K-line ECU (research of 2026-12-08: `81 10 FC 14 A1` → `81 FC 10 54 E1`); no
+group, no `14 FF 00`, no retry. Success only with `54`; `7F 14 xx` is shown as it is. `14` goes only
+after a positive or negative answer to the first `A3`; the second `A3` only after an answer to `14`.
+Not for the ECM: OBD `04` clears it.
+
+Conditions, checked over OBD before anything is sent: the car standing (`0D` = 0); the TCM with the
+engine stopped (AT-50, rpm 0); the ABS and AWD ECU with the engine running after a restart (BRC-40,
+TF-44, rpm ≥ 400). The report (`… UNIT clear.txt`) keeps the codes before, the answer to `14` and the
+codes after. Unknown: whether clearing the TCM also resets its shift adaptation. After the ABS or AWD
+ECU the manual asks for about a minute at 30 km/h and the lamps out.
+
+Work Support (idle air volume learning, self-learning clear) stays out: no bytes are known for
+`1CG071`, and both write to the ECU.
+
 ### 11.15 TCM, ABS and AWD: candidates from research of 2026-12-05
 
 Not checked on the FX35; shown as candidates in C-14 since 0.23.0 (`ui/src/consultCids.ts`).

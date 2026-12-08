@@ -666,6 +666,13 @@ impl SimEcu {
             return vec![];
         };
         match *payload {
+            // C-19, made up: `14` clears the codes and answers `54`, as on the captured Nissan ECM.
+            [0x14] => {
+                if let Some(cs) = self.cfg.consult.as_mut() {
+                    cs.codes = Some(vec![0x00]);
+                }
+                vec![vec![0x54]]
+            }
             [0xA3] => match &c.codes {
                 Some(codes) => {
                     let mut m = vec![0xE3];

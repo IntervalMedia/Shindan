@@ -213,7 +213,7 @@ export function decoded(info: CidInfo, data: number[]): number | null {
 /// `AWD_LIVE_CIDS`. Names and formulas are candidates from a public scanner's definitions for the
 /// Nissan A/T ECU at address 18 and a Murano Z50 logger for the AWD ECU (§11.15), Data Monitor
 /// names from AT-113…115 and TF-45; none is checked on this car yet. The rest: bytes and bits.
-export type Unit = "ecm" | "tcm" | "awd";
+export type Unit = "ecm" | "tcm" | "awd" | "abs";
 const unitRaw = (cid: number): CidInfo =>
   cid >> 8 === 0x13
     ? { cid, name: hexCid(cid), unit: "", status: "raw", switches: {} }
@@ -325,6 +325,50 @@ const AWD_NAMED: CidInfo[] = [
   // b2 with the engine stopped, b3 running (2026-12-05); TF-45 lists ENG SPEED SIG RUN/STOP.
   sw(0x1302, "Engine signal?", { 2: "ENG STOP?", 3: "ENG RUN?" }, "TF-45", [2, 3]),
 ];
+// C-18 (ABS, standing only): candidates from a commercial scanner's profile for a Nissan K-line ABS
+// at 28 and the BRC-36…46 Data Monitor items (research of 2026-12-08); none checked on the FX35.
+const s16 = (d: number[]) => {
+  const u = u16(d);
+  return u > 0x7fff ? u - 0x10000 : u;
+};
+const absCand = (cid: number, name: string, unit: string, decode: (d: number[]) => number, digits = 0, ref = "BRC-36…38"): CidInfo =>
+  cand(cid, name, unit, decode, digits, ref);
+const ABS_NAMED: CidInfo[] = [
+  absCand(0x1102, "FR LH SENSOR", "km/h", a, 0, "BRC-36; 0 standing"),
+  absCand(0x1103, "FR RH SENSOR", "km/h", a, 0, "BRC-36; 0 standing"),
+  absCand(0x1104, "RR LH SENSOR", "km/h", a, 0, "BRC-36; 0 standing"),
+  absCand(0x1105, "RR RH SENSOR", "km/h", a, 0, "BRC-36; 0 standing"),
+  absCand(0x1115, "ACCEL POS SIG", "%", (d) => a(d) * 0.5, 1, "BRC-36: 0 released, 0–100"),
+  absCand(0x1117, "SIDE G-SENSOR", "m/s²", (d) => s8(d) * 0.19, 1, "BRC-36: ≈ 0 standing"),
+  absCand(0x1118, "BATTERY VOLT", "V", (d) => a(d) * 0.078, 1, "BRC-36: 10–16"),
+  absCand(0x111a, "DECEL G-SEN", "g", (d) => a(d) * 0.01 - 1.28, 2, "BRC-37: ≈ 0 standing"),
+  absCand(0x1201, "1201", "rpm", (d) => u16(d) * 6.25, 0, "engine speed?"),
+  absCand(0x1202, "ENGINE SPEED", "rpm", (d) => u16(d) * 3.125, 0, "BRC-36: = tachometer"),
+  absCand(0x1208, "STR ANGLE SIG", "°", (d) => s16(d) * 0.1, 1, "BRC-36: ≈ 0 straight, ±756"),
+  absCand(0x1209, "PRESS SENSOR", "", (d) => s16(d) * 0.3255, 1, "BRC-36: ≈ 0 released; unit?"),
+  absCand(0x120c, "FR RH wheel", "rpm", (d) => (u16(d) * 1365) / 32768, 0, "wheel rpm?"),
+  absCand(0x120d, "FR LH wheel", "rpm", (d) => (u16(d) * 1365) / 32768, 0, "wheel rpm?"),
+  absCand(0x120e, "RR RH wheel", "rpm", (d) => (u16(d) * 1365) / 32768, 0, "wheel rpm?"),
+  absCand(0x120f, "RR LH wheel", "rpm", (d) => (u16(d) * 1365) / 32768, 0, "wheel rpm?"),
+  absCand(0x1210, "YAW RATE SEN", "°/s", (d) => s16(d) * 0.2715, 1, "BRC-36: ≈ 0 standing"),
+  absCand(0x1307, "GEAR", "", (d) => (a(d) & 7) + 1, 0, "BRC-36: 1–5"),
+  sw(0x1301, "Front valves", { 0: "FR RH IN SOL", 1: "FR RH OUT SOL", 2: "FR LH IN SOL", 3: "FR LH OUT SOL" }, "BRC-37"),
+  sw(0x1302, "Rear valves", { 0: "RR RH IN SOL", 1: "RR RH OUT SOL", 2: "RR LH IN SOL", 3: "RR LH OUT SOL" }, "BRC-37"),
+  sw(0x1303, "Lamps, relays, switches", { 0: "WARN LAMP?", 1: "STOP LAMP SW", 2: "ABS WARN LAMP", 3: "MOTOR RELAY", 4: "ACTUATOR RLY", 5: "OFF LAMP", 6: "OFF SW", 7: "SLIP / EBD LAMP?" }, "BRC-36…38"),
+  sw(0x1305, "Engine requests", { 0: "torque up?", 1: "torque down?", 2: "hold gear?", 4: "torque down off?", 5: "recovery?" }, "BRC-38"),
+  sw(0x1306, "Systems: operation, failure", { 0: "EBD SIGNAL", 1: "ABS SIGNAL", 2: "TCS SIGNAL", 3: "VDC SIGNAL", 4: "EBD FAIL SIG", 5: "ABS FAIL SIG", 6: "TCS FAIL SIG", 7: "VDC FAIL SIG" }, "BRC-38"),
+  sw(0x1308, "Lever", { 0: "N", 1: "P", 6: "R" }, "BRC-36"),
+  sw(0x1309, "Cranking", { 7: "CRANKING SIG" }, "BRC-38"),
+  sw(0x130d, "Fluid level, parking brake", { 1: "FLUID LEV SW", 2: "parking brake?" }, "BRC-38"),
+  sw(0x130f, "SLCT LVR POSI", { 0: "P", 1: "R", 2: "N", 3: "D", 4: "4", 5: "3", 6: "2", 7: "1" }, "BRC-36"),
+  sw(0x1310, "AWD", { 2: "mode bit 1?", 3: "mode bit 2?", 7: "4WD FAIL REQ" }, "BRC-38"),
+  sw(0x1312, "VDC valves", { 0: "CV1", 1: "CV2", 2: "SV1", 3: "SV2" }, "BRC-37"),
+  sw(0x1313, "Drivetrain", { 2: "2WD/4WD" }, "BRC-38"),
+];
+const ABS_CIDS = [
+  0x1101, ...range(0x1102, 0x1105), 0x1115, 0x1117, 0x1118, 0x111a, 0x1201, 0x1202, 0x1208, 0x1209, ...range(0x120b, 0x1210),
+  0x1301, 0x1302, 0x1303, ...range(0x1305, 0x130a), 0x130d, 0x130f, 0x1310, 0x1312, 0x1313,
+];
 const TCM_CIDS = [
   ...range(0x1101, 0x111f), ...range(0x1121, 0x112e), 0x113b, 0x113c, ...range(0x1201, 0x1207), ...range(0x122f, 0x123a),
   ...range(0x1301, 0x130b), 0x130d, ...range(0x130f, 0x1311), 0x1321, 0x1322,
@@ -335,6 +379,7 @@ export const UNIT_CIDS: Record<Unit, CidInfo[]> = {
   ecm: LIVE_CIDS,
   tcm: withNames(TCM_CIDS, TCM_NAMED),
   awd: withNames(AWD_CIDS, AWD_NAMED),
+  abs: withNames(ABS_CIDS, ABS_NAMED),
 };
 /// Sets for the other units: everything, a few groups, or one page at a time (faster updates).
 export function unitPresets(u: Exclude<Unit, "ecm">): { id: string; cids: number[] }[] {
@@ -349,7 +394,11 @@ export function unitPresets(u: Exclude<Unit, "ecm">): { id: string; cids: number
           { id: "tcmLockup", cids: [0x1101, 0x1104, 0x1107, 0x1108, 0x1110, 0x1116, 0x130b] },
           { id: "tcmLever", cids: [0x1303, 0x1304, 0x1307, 0x1309, 0x130a, 0x130b, 0x130d, 0x130f, 0x1310] },
         ]
-      : [];
+      : u === "abs"
+        ? [
+            { id: "absStanding", cids: [0x1208, 0x1209, 0x1303, 0x1115, 0x1118, 0x1202, 0x130f, 0x1307, 0x1306, 0x1102, 0x1103, 0x1104, 0x1105] },
+          ]
+        : [];
   return [
     { id: "all", cids: all },
     ...groups,

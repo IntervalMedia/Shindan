@@ -328,8 +328,67 @@ const AWD_BITS: Record<number, Record<number, L>> = {
   },
 };
 
-const NAMES: Record<Unit, Record<number, L>> = { ecm: ECM, tcm: TCM, awd: AWD };
-const BITS: Record<Unit, Record<number, Record<number, L>>> = { ecm: ECM_BITS, tcm: TCM_BITS, awd: AWD_BITS };
+const absWheel = (ru: string, en: string, ja: string) => L(`Скорость колеса: ${ru}`, `Wheel speed: ${en}`, `車輪速：${ja}`);
+const absRpm = (ru: string, en: string, ja: string) => L(`Обороты колеса: ${ru}`, `Wheel rpm: ${en}`, `車輪回転数：${ja}`);
+const ABS: Record<number, L> = {
+  0x1102: absWheel("переднее левое", "front left", "左前"),
+  0x1103: absWheel("переднее правое", "front right", "右前"),
+  0x1104: absWheel("заднее левое", "rear left", "左後"),
+  0x1105: absWheel("заднее правое", "rear right", "右後"),
+  0x1115: L("Педаль газа (по CAN)", "Accelerator (over CAN)", "アクセル（CAN経由）"),
+  0x1117: L("Поперечное ускорение", "Lateral acceleration", "横加速度"),
+  0x1118: L("Напряжение питания ABS", "ABS supply voltage", "ABS電源電圧"),
+  0x111a: L("Продольное ускорение", "Longitudinal acceleration", "前後加速度"),
+  0x1201: L("Обороты двигателя (вариант)", "Engine speed (alternative)", "エンジン回転数（別項目）"),
+  0x1202: L("Обороты двигателя", "Engine speed", "エンジン回転数"),
+  0x1208: L("Угол поворота руля", "Steering angle", "舵角"),
+  0x1209: L("Давление в тормозах", "Brake pressure", "ブレーキ圧"),
+  0x120c: absRpm("переднее правое", "front right", "右前"),
+  0x120d: absRpm("переднее левое", "front left", "左前"),
+  0x120e: absRpm("заднее правое", "rear right", "右後"),
+  0x120f: absRpm("заднее левое", "rear left", "左後"),
+  0x1210: L("Скорость рыскания", "Yaw rate", "ヨーレート"),
+  0x1307: L("Передача", "Gear", "ギア"),
+  0x1301: L("Клапаны передних колёс", "Front wheel valves", "前輪バルブ"),
+  0x1302: L("Клапаны задних колёс", "Rear wheel valves", "後輪バルブ"),
+  0x1303: L("Лампы, реле, выключатели", "Lamps, relays, switches", "ランプ・リレー・スイッチ"),
+  0x1305: L("Запросы к двигателю", "Requests to the engine", "エンジンへの要求"),
+  0x1306: L("Системы: работа и отказы", "Systems: operation and failures", "システム：作動と故障"),
+  0x1308: L("Селектор", "Selector", "セレクター"),
+  0x1309: L("Прокрутка стартером", "Cranking", "クランキング"),
+  0x130d: L("Уровень жидкости, стояночный тормоз", "Fluid level, parking brake", "液面・パーキングブレーキ"),
+  0x130f: L("Положение селектора", "Selector position", "セレクター位置"),
+  0x1310: L("Полный привод", "AWD", "AWD"),
+  0x1312: L("Клапаны VDC", "VDC valves", "VDCバルブ"),
+  0x1313: L("Привод", "Drivetrain", "駆動方式"),
+};
+const ABS_BITS: Record<number, Record<number, L>> = {
+  0x1303: {
+    1: L("Стоп-сигнал", "Stop lamp switch", "ストップランプスイッチ"),
+    2: L("Лампа ABS", "ABS lamp", "ABS警告灯"),
+    3: L("Реле насоса", "Motor relay", "モーターリレー"),
+    4: L("Реле актуатора", "Actuator relay", "アクチュエーターリレー"),
+    5: L("Лампа VDC OFF", "VDC OFF lamp", "VDC OFFランプ"),
+    6: L("Кнопка VDC OFF", "VDC OFF switch", "VDC OFFスイッチ"),
+    7: L("Лампа SLIP или EBD?", "SLIP or EBD lamp?", "SLIPまたはEBDランプ？"),
+  },
+  0x1306: {
+    0: L("EBD работает", "EBD operating", "EBD作動"),
+    1: L("ABS работает", "ABS operating", "ABS作動"),
+    2: L("TCS работает", "TCS operating", "TCS作動"),
+    3: L("VDC работает", "VDC operating", "VDC作動"),
+    4: L("Отказ EBD", "EBD failure", "EBD故障"),
+    5: L("Отказ ABS", "ABS failure", "ABS故障"),
+    6: L("Отказ TCS", "TCS failure", "TCS故障"),
+    7: L("Отказ VDC", "VDC failure", "VDC故障"),
+  },
+  0x1309: { 7: L("Прокрутка стартером", "Cranking", "クランキング") },
+  0x130d: { 1: L("Уровень тормозной жидкости", "Brake fluid level", "ブレーキ液面"), 2: L("Стояночный тормоз?", "Parking brake?", "パーキングブレーキ？") },
+  0x1310: { 7: L("Запрос: отказ полного привода", "AWD failure request", "4WD故障要求") },
+  0x1313: { 2: L("Полный привод (1) / задний (0)", "AWD (1) / 2WD (0)", "4WD（1）/2WD（0）") },
+};
+const NAMES: Record<Unit, Record<number, L>> = { ecm: ECM, tcm: TCM, awd: AWD, abs: ABS };
+const BITS: Record<Unit, Record<number, Record<number, L>>> = { ecm: ECM_BITS, tcm: TCM_BITS, awd: AWD_BITS, abs: ABS_BITS };
 
 /// The list with readable names in `lang`; the Data Monitor name moves to `dm`.
 export function localize(list: CidInfo[], unit: Unit, lang: Lang): CidInfo[] {

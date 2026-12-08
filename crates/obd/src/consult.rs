@@ -616,13 +616,27 @@ pub const AWD_LIVE_CIDS: [u16; 24] = [
     0x1205, 0x1206, 0x1207, 0x1208, 0x1209, 0x1301, 0x1302, 0x1303, 0x1304, 0x1305, 0x1306,
 ];
 
-/// The ECU live data may be read from, the ID (`1A 81`) its list was taken on, and the list. The ABS
-/// is not here: its live data waits for the step with the car moving (C-13 warning, BRC-40).
+/// C-18 (since 0.35.0, research mode, car standing only): the 33 CIDs the ABS/VDC unit listed in
+/// its bitmaps on the FX35 (2026-12-05, `docs/protocol.md` §11.13). Its lamps light while a tester
+/// talks to it (BRC-40) and another Nissan suspends ABS control in data monitor mode, so the session
+/// side stops reading as soon as a wheel speed is above 0.
+pub const ABS_LIVE_CIDS: [u16; 33] = [
+    0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1115, 0x1117, 0x1118, 0x111A, 0x1201, 0x1202, 0x1208, 0x1209,
+    0x120B, 0x120C, 0x120D, 0x120E, 0x120F, 0x1210, 0x1301, 0x1302, 0x1303, 0x1305, 0x1306, 0x1307, 0x1308,
+    0x1309, 0x130A, 0x130D, 0x130F, 0x1310, 0x1312, 0x1313,
+];
+
+/// C-18: the ABS CIDs believed to carry the four wheel speeds (1 byte, km/h): any of them above 0
+/// ends ABS live data.
+pub const ABS_WHEEL_CIDS: [u16; 4] = [0x1102, 0x1103, 0x1104, 0x1105];
+
+/// The ECU live data may be read from, the ID (`1A 81`) its list was taken on, and the list.
 pub fn live_list(ecu: u8) -> Option<(&'static [&'static str], &'static [u16])> {
     match ecu {
         ECM => Some((&VERIFIED_ECM_IDS, &LIVE_CIDS)),
         TCM => Some((&["CL101"], &TCM_LIVE_CIDS)),
         AWD => Some((&["CG100"], &AWD_LIVE_CIDS)),
+        ABS => Some((&["CG100"], &ABS_LIVE_CIDS)),
         _ => None,
     }
 }
@@ -782,6 +796,113 @@ pub fn read_codes<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Resu
         }
     }
     out.reply = Some(reply);
+    Ok(out)
+}
+
+/// C-19 (since 0.35.0, research mode): clearing a unit's own fault codes, `14` alone — the only form
+/// seen on a Nissan K-line ECU (`14` -> `54`). Never `14` with a group, never another form.
+pub const CLEAR_CODES: [u8; 1] = [0x14];
+
+/// C-19: the only clearing request it may send.
+pub fn is_allowed_clear(payload: &[u8]) -> bool {
+    payload == CLEAR_CODES
+}
+
+/// C-19: the units whose codes may be cleared over Consult. Not the ECM: OBD `04` clears it.
+pub fn clear_ids(ecu: u8) -> Option<&'static [&'static str]> {
+    match ecu {
+        TCM => Some(&["CL101"]),
+        AWD | ABS => Some(&["CG100"]),
+        _ => None,
+    }
+}
+
+/// What C-19 gave: codes before, the answer to `14`, codes after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleared {
+    pub ecu: u8,
+    pub tester: Option<u8>,
+    pub before: Option<Reply>,
+    pub before_list: Option<(u8, Vec<Vec<u8>>)>,
+    /// The answer to `14`; `None` when it was not sent.
+    pub clear: Option<Reply>,
+    pub after: Option<Reply>,
+    pub after_list: Option<(u8, Vec<Vec<u8>>)>,
+    pub end: End,
+}
+
+/// C-19: one session — wake, ID check, `A3`, `14` once, `A3`, `82`. `14` goes only after a healthy
+/// answer to the first `A3`; the second `A3` only after a positive or negative answer to `14`. A
+/// silence or an answer that does not fit ends it without anything more.
+pub fn clear_codes<L: Link>(bus: &mut Bus<L>, wake: Wake, ecu: u8) -> kline::Result<Cleared> {
+    let Some(ids) = clear_ids(ecu) else {
+        return Err(Error::Framing(format!("no Consult clearing for ECU {ecu:02X}")));
+    };
+    let mut out = Cleared {
+        ecu,
+        tester: None,
+        before: None,
+        before_list: None,
+        clear: None,
+        after: None,
+        after_list: None,
+        end: End::Complete,
+    };
+    let Some(live) = open_verified(bus, wake, ecu, ids)? else {
+        return Ok(out);
+    };
+    out.tester = Some(live.tester);
+    // One request. `Ok` with a positive or negative answer: the session may go on. `Err`: what
+    // came instead (silence, an answer that does not fit, a port error); the connection is closed.
+    let step = |bus: &mut Bus<L>, payload: &[u8], out: &mut Cleared| -> Result<Reply, Reply> {
+        match exchange(bus, payload, ecu) {
+            Ok(r @ (Reply::Positive(_) | Reply::Negative(_))) => Ok(r),
+            Ok(r) => {
+                out.end = End::EcuSilent(payload.to_vec());
+                bus.close();
+                Err(r)
+            }
+            Err(e) => {
+                out.end = End::PortError(e.to_string());
+                bus.close();
+                Err(Reply::Failed(e.to_string()))
+            }
+        }
+    };
+    let before = match step(bus, &READ_CODES, &mut out) {
+        Ok(r) => r,
+        Err(r) => {
+            out.before = Some(r);
+            return Ok(out);
+        }
+    };
+    if let Reply::Positive(d) = &before {
+        out.before_list = split_codes(&d[1..]);
+    }
+    out.before = Some(before);
+    if !is_allowed_clear(&CLEAR_CODES) {
+        return Err(Error::Framing("14 refused by the allow-list".into()));
+    }
+    match step(bus, &CLEAR_CODES, &mut out) {
+        Ok(r) => out.clear = Some(r),
+        Err(r) => {
+            out.clear = Some(r);
+            return Ok(out);
+        }
+    }
+    match step(bus, &READ_CODES, &mut out) {
+        Ok(after) => {
+            if let Reply::Positive(d) = &after {
+                out.after_list = split_codes(&d[1..]);
+            }
+            out.after = Some(after);
+        }
+        Err(r) => {
+            out.after = Some(r);
+            return Ok(out);
+        }
+    }
+    close_live(bus, &live, true);
     Ok(out)
 }
 
@@ -965,10 +1086,18 @@ mod tests {
     }
 
     #[test]
+    fn clearing_is_14_alone_and_never_for_the_ecm() {
+        assert!(is_allowed_clear(&[0x14]));
+        assert!(!is_allowed_clear(&[0x14, 0xFF, 0x00]));
+        assert!(!is_allowed_clear(&[0x04]));
+        assert!(clear_ids(ECM).is_none());
+        assert!(clear_ids(TCM).is_some() && clear_ids(AWD).is_some() && clear_ids(ABS).is_some());
+    }
+
+    #[test]
     fn unit_live_lists_are_what_they_listed_and_pass_their_allow_list() {
-        assert!(live_list(ABS).is_none(), "ABS live data waits for its own step");
         assert!(live_list(0x30).is_none());
-        for (ecu, n) in [(TCM, 83), (AWD, 24)] {
+        for (ecu, n) in [(TCM, 83), (AWD, 24), (ABS, 33)] {
             let (_, list) = live_list(ecu).expect("list");
             assert_eq!(list.len(), n);
             for &c in list {

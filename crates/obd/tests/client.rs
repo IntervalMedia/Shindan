@@ -953,7 +953,7 @@ fn tcm_live_reads_only_the_tcm_list_from_fc() {
 }
 
 #[test]
-fn unit_live_refuses_another_id_and_the_abs() {
+fn unit_live_refuses_another_id() {
     let mut cfg = SimConfig::demo();
     let c = cfg.consult.as_mut().expect("consult");
     c.address = Some(consult::AWD);
@@ -962,9 +962,89 @@ fn unit_live_refuses_another_id_and_the_abs() {
         Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
     let before = client.link_mut().received.len();
     assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::AWD).is_err());
-    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::ABS).is_err());
+    // C-18: the ABS has a live list now; nobody answers at its address here.
+    assert!(consult::open_live(client.bus_mut(), Wake::Break, consult::ABS)
+        .expect("open")
+        .is_none());
     let sent = &client.link_mut().received[before..];
     assert!(!sent.iter().any(|p| p[0] == 0x22), "no data request: {sent:02X?}");
+}
+
+#[test]
+fn abs_live_reads_only_its_own_list() {
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::ABS);
+    c.ecu_id = "CG100".into();
+    c.cids = [0x1102, 0x1208].into_iter().collect();
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let live = consult::open_live(client.bus_mut(), Wake::Break, consult::ABS)
+        .expect("open")
+        .expect("answered");
+    assert!(matches!(
+        consult::read_live(client.bus_mut(), &live, 0x1102).expect("read"),
+        consult::Reply::Positive(_)
+    ));
+    // 1110 is on the AWD list, not on the ABS one: refused before sending.
+    let before = client.link_mut().received.len();
+    assert!(consult::read_live(client.bus_mut(), &live, 0x1110).is_err());
+    assert_eq!(client.link_mut().received.len(), before);
+    assert!(consult::ABS_WHEEL_CIDS
+        .iter()
+        .all(|c| consult::ABS_LIVE_CIDS.contains(c)));
+}
+
+#[test]
+fn clear_sends_a3_14_a3_and_nothing_else() {
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::TCM);
+    c.ecu_id = "CL101".into();
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let r = consult::clear_codes(client.bus_mut(), Wake::Break, consult::TCM).expect("clear");
+    assert_eq!(r.end, consult::End::Complete);
+    assert_eq!(r.before_list, Some((1, vec![vec![0x03, 0x27, 0x00]])));
+    assert_eq!(r.clear, Some(consult::Reply::Positive(vec![0x54])));
+    assert_eq!(r.after_list, Some((0, vec![])));
+    let sent: Vec<Vec<u8>> = client.link_mut().received[before..]
+        .iter()
+        .map(|p| p.to_vec())
+        .collect();
+    let app: Vec<&[u8]> = sent
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|p| !matches!(p, [0x81]))
+        .collect();
+    assert_eq!(app, vec![&[0x1A, 0x81][..], &[0xA3], &[0x14], &[0xA3], &[0x82]]);
+}
+
+#[test]
+fn clear_refuses_the_ecm_and_stops_on_silence() {
+    let mut client = fx35();
+    let before = client.link_mut().received.len();
+    assert!(consult::clear_codes(client.bus_mut(), Wake::Break, consult::ECM).is_err());
+    assert_eq!(
+        client.link_mut().received.len(),
+        before,
+        "nothing sent for the ECM"
+    );
+
+    // No answer to the first A3: 14 is never sent.
+    let mut cfg = SimConfig::demo();
+    let c = cfg.consult.as_mut().expect("consult");
+    c.address = Some(consult::ABS);
+    c.ecu_id = "CG100".into();
+    c.codes = None;
+    let (mut client, _) =
+        Client::connect(SimEcu::new(cfg), &ALL, Wake::Break, Timing::default()).expect("connect");
+    let before = client.link_mut().received.len();
+    let r = consult::clear_codes(client.bus_mut(), Wake::Break, consult::ABS).expect("clear");
+    assert!(matches!(r.end, consult::End::EcuSilent(_)), "{:?}", r.end);
+    assert_eq!(r.clear, None);
+    assert!(!client.link_mut().received[before..].iter().any(|p| p[0] == 0x14));
 }
 
 #[test]

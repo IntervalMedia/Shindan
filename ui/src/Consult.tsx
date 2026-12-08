@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 
-import { asUiError, backend, type ProbeInfo, type UiError, type UnitCodes } from "./api";
+import { asUiError, backend, type ProbeInfo, type UiError, type UnitClear, type UnitCodes } from "./api";
 import { codeTitle } from "./dtcTitles";
 import type { Dict, Lang } from "./i18n";
 import { nissanTitle } from "./nissanCodes";
@@ -50,6 +50,24 @@ export function Consult({ t, lang, live, research, onResearch: setResearch, onEr
       onError(asUiError(e));
     } finally {
       setReading(null);
+    }
+  };
+  // C-19: clearing a unit's codes over Consult, after reading them and a confirmation.
+  const [confirmClear, setConfirmClear] = useState<Exclude<CodeUnit, "ecm"> | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [cleared, setCleared] = useState<{ unit: Exclude<CodeUnit, "ecm">; r: UnitClear } | null>(null);
+  const clear = async (unit: Exclude<CodeUnit, "ecm">) => {
+    onError(null);
+    setClearing(true);
+    setCleared(null);
+    try {
+      setCleared({ unit, r: await backend.consultClear(unit) });
+      setCodes(null);
+    } catch (e) {
+      onError(asUiError(e));
+    } finally {
+      setClearing(false);
+      setConfirmClear(null);
     }
   };
   const titleOf = (unit: CodeUnit, code: string): string => {
@@ -165,6 +183,49 @@ export function Consult({ t, lang, live, research, onResearch: setResearch, onEr
                       .join(", "),
                   )}</p>}
               <p>{t.consult.saved(codes.r.report)}</p>
+              {codes.unit !== "ecm" && codes.r.answered && confirmClear === null && (
+                <button className="secondary" onClick={() => setConfirmClear(codes.unit as Exclude<CodeUnit, "ecm">)} disabled={clearing || live}>
+                  {t.consult.clearButton}
+                </button>
+              )}
+            </div>
+          )}
+          {confirmClear && (
+            <div className="consult-result warn" role="alertdialog">
+              <b>{t.consult.clearConfirm(t.consult.codesUnit[confirmClear])}</b>
+              <p>{t.consult.clearWhen[confirmClear]}</p>
+              <p className="fine">{t.consult.clearNote}</p>
+              <div className="panel-bar">
+                <button className={`primary${clearing ? " busy" : ""}`} onClick={() => void clear(confirmClear)} disabled={clearing}>
+                  {clearing ? t.consult.clearing : t.consult.clearGo}
+                </button>
+                <button className="secondary" onClick={() => setConfirmClear(null)} disabled={clearing}>
+                  {t.consult.clearCancel}
+                </button>
+              </div>
+            </div>
+          )}
+          {cleared && (
+            <div className={`consult-result ${cleared.r.cleared ? "ok" : ""}`} role="status">
+              <b>
+                {(() => {
+                  const name = t.consult.codesUnit[cleared.unit];
+                  const r = cleared.r;
+                  if (!r.answered) return t.consult.codesSilent(name);
+                  if (r.cleared) return t.consult.clearDone(name);
+                  if (r.refused !== null) return t.consult.clearRefused(name, r.refused.toString(16).toUpperCase().padStart(2, "0"));
+                  return t.consult.clearOther(name, r.clearRaw ?? "—");
+                })()}
+              </b>
+              {cleared.r.answered && (
+                <p className="num">
+                  {t.consult.clearBefore}: {cleared.r.before ? cleared.r.before.map((c) => c.code).join(", ") || t.consult.clearNone : "—"}
+                  <br />
+                  {t.consult.clearAfter}: {cleared.r.after ? cleared.r.after.map((c) => c.code).join(", ") || t.consult.clearNone : "—"}
+                </p>
+              )}
+              <p>{t.consult.clearAfterWhat[cleared.unit]}</p>
+              <p>{t.consult.saved(cleared.r.report)}</p>
             </div>
           )}
         </div>

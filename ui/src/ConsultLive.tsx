@@ -54,6 +54,7 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     ecm: loadSelection(),
     tcm: unitPresets("tcm").find((p) => p.id === "tcmTemp")?.cids ?? [],
     awd: UNIT_CIDS.awd.map((c) => c.cid),
+    abs: unitPresets("abs").find((p) => p.id === "absStanding")?.cids ?? [],
   }));
   // The other units: named values in normal mode, everything they list in research mode (since 0.31.0).
   const list = useMemo(
@@ -61,6 +62,10 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
     [unit, lang, research],
   );
   const selected = selections[unit].filter((cid) => list.some((c) => c.cid === cid));
+  // The ABS card is there only in research mode.
+  useEffect(() => {
+    if (!research && unit === "abs") setUnit("ecm");
+  }, [research, unit]);
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   // Samples count only while this view's own run is on, and the stall watch only for the engine.
@@ -182,8 +187,14 @@ export function ConsultLive({ t, lang, research, onError, onRunning }: Props) {
   return (
     <div className="panel consult-live">
       <h2>{C.title}</h2>
-      <UnitCards units={["ecm", "tcm", "awd"]} names={C.unitName} value={unit} disabled={running || starting} onPick={(u) => setUnit(u as Unit)} />
-      {unit === "ecm" ? <p className="fine">{C.hint}</p> : <p className={research ? "warn research-warn" : "fine"}>{research ? C.unitHint : C.unitHintNormal}</p>}
+      <UnitCards units={research ? ["ecm", "tcm", "awd", "abs"] : ["ecm", "tcm", "awd"]} names={C.unitName} value={unit} disabled={running || starting} onPick={(u) => setUnit(u as Unit)} />
+      {unit === "ecm" ? (
+        <p className="fine">{C.hint}</p>
+      ) : unit === "abs" ? (
+        <p className="warn research-warn">{C.absWarn}</p>
+      ) : (
+        <p className={research ? "warn research-warn" : "fine"}>{research ? C.unitHint : C.unitHintNormal}</p>
+      )}
       <div className="panel-bar">
         {running ? (
           <button className="primary" onClick={stop} disabled={stopping}>

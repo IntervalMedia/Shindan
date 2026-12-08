@@ -151,6 +151,19 @@ export interface ClearInfo {
   codes: CodesInfo | null;
 }
 
+/// C-19: what clearing one unit's codes over Consult gave.
+export interface UnitClear {
+  unit: string;
+  answered: boolean;
+  before: { code: string; bytes: string }[] | null;
+  /// `54` came back.
+  cleared: boolean;
+  refused: number | null;
+  clearRaw: string | null;
+  after: { code: string; bytes: string }[] | null;
+  report: string;
+}
+
 /// C-16: one ECU's own fault codes read with `A3`.
 export interface UnitCodes {
   unit: string;
@@ -216,7 +229,9 @@ export interface Backend {
   readCvn(): Promise<string[]>;
   /// C-10: Consult II live data for these CIDs (hex); the CSV file name if recording.
   /// `unit`: the transmission or AWD ECU (C-14, research mode); the engine ECU when absent.
-  consultLiveStart(cids: string[], record: boolean, unit?: "tcm" | "awd"): Promise<string | null>;
+  consultLiveStart(cids: string[], record: boolean, unit?: "tcm" | "awd" | "abs"): Promise<string | null>;
+  /// C-19: clear one unit's codes over Consult (`14`), A3 before and after.
+  consultClear(unit: "tcm" | "awd" | "abs"): Promise<UnitClear>;
   consultLiveStop(): Promise<void>;
   onConsultSample(f: (s: { t: number; cid: number; data: number[] }) => void): () => void;
   onConsultLiveEnded(f: (e: { file: string | null; error: UiError | null }) => void): () => void;
@@ -273,6 +288,7 @@ const tauriBackend: Backend = {
   readTests: () => invoke("read_tests"),
   readCvn: () => invoke("read_cvn"),
   consultLiveStart: (cids, record, unit) => invoke("consult_live_start", { cids, record, unit: unit ?? null }),
+  consultClear: (unit) => invoke("consult_clear", { unit }),
   consultLiveStop: () => invoke("consult_live_stop"),
   onConsultSample: (f) => sub("consult-sample", f),
   onConsultLiveEnded: (f) => sub("consult-live-ended", f),

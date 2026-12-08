@@ -101,8 +101,9 @@ A separate mode: "Switch to Consult II" after connecting. Read only as well.
 - **Stalls:** if the engine stalls while reading, the program keeps 30 seconds before and after and
   shows what changed before it stopped.
 - **Discovery:** which values the ECU supports, for any Nissan of these years, engine off.
-- **Research mode** (switched on by hand): bytes not yet worked out, and reading engine, transmission,
-  AWD and ABS fault codes over Consult (no clearing).
+- **Research mode** (switched on by hand): bytes not yet worked out, reading engine, transmission,
+  AWD and ABS fault codes over Consult, clearing transmission, AWD and ABS codes (with a confirmation
+  and the manual's conditions), ABS/VDC live data with the car standing only.
 - Consult live data starts on the units it has been checked on (FX35 2003: engine 1CG071,
   transmission CL101, AWD CG100). On other cars discovery works; its report can go with an
   [issue](https://github.com/ivan-zhuravlev/Shindan/issues).
