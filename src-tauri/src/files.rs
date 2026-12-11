@@ -36,7 +36,7 @@ pub fn app_dir(app: &AppHandle, sub: &str) -> CmdResult<PathBuf> {
     let shown = if sub.is_empty() {
         "Shindan".to_string()
     } else {
-        format!("Shindan\\{sub}")
+        Path::new("Shindan").join(sub).display().to_string()
     };
     fs::create_dir_all(&dir).map_err(|e| ui_error("files", format!("{shown}: {e}")))?;
     Ok(dir)

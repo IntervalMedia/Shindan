@@ -34,7 +34,8 @@
 
 ## Commands
 
-The app is the Windows exe. These commands are for working on the code:
+The Windows app is an exe. The macOS branch also builds an unsigned `.app` bundle. These commands
+are for working on the code:
 
 ```
 npm ci                       # install the interface's packages
@@ -44,6 +45,11 @@ cargo test                   # protocol tests
 npm run dev                  # interface only, in a browser, with a fake backend and fake data —
                              # for layout work and screenshots; it never talks to a car
 ```
+
+On macOS, with Xcode command-line tools, Rust and Node installed, run
+`npx tauri build --bundles app --config '{"bundle":{"active":true}}'`. The bundle is in
+`target/release/bundle/macos/`. The macOS CI job builds and uploads an unsigned zip; it is not
+notarized. USB K-line adapters and wake-up timing still need testing on actual macOS hardware.
 
 ## Checks
 
