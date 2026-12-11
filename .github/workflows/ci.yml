@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, macos-support]
   pull_request:
+  workflow_dispatch:
 
 # Read-only by default; only the Windows build on main gets more (see below).
 permissions:
@@ -34,7 +35,10 @@ jobs:
       - run: cargo test
 
   macos:
+    needs: app
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -53,6 +57,13 @@ jobs:
           name: Shindan-macOS
           path: Shindan-macOS.zip
           if-no-files-found: error
+      - name: Upload macOS build to release
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node scripts/release-notes.mjs version)
+          gh release upload "v$v" Shindan-macOS.zip --clobber
 
   app:
     runs-on: windows-latest
@@ -94,11 +105,11 @@ jobs:
       # Proof that this exe was built by GitHub Actions from this repository:
       #   gh attestation verify "Shindan X.Y.Z.exe" -R ivan-zhuravlev/Shindan
       - uses: actions/attest-build-provenance@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
           subject-path: out/*.exe
       - name: Publish a release for a new version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
