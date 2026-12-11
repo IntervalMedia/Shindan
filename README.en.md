@@ -16,11 +16,16 @@ clearing the codes, only when you tell it to and after a confirmation.
 
 ## What you need
 
-- A computer with **Windows 10 or 11**.
+- A computer with **Windows 10 or 11**, or macOS (the macOS build has not yet been tested with a car).
 - A **K-line cable "VAG COM KKL 409.1"** (USB to OBD-II), preferably with an **FTDI FT232R** chip.
   ELM327 adapters will not work.
 
 You can try the program without a car: the **Demo** button starts the simulator.
+
+On the macOS branch, CI builds an unsigned app bundle as a workflow artifact. See
+[Development](docs/DEVELOPMENT.md) for a local build. macOS may block an unsigned, unnotarized
+app. A USB K-line cable is still required: ELM327 and CAN are not supported. Cable drivers,
+serial-port access and wake-up timing on macOS need hardware validation before relying on them.
 
 **Cars.** The 2003 FX35 is tested (ISO 9141-2). Other Nissan and Infiniti 2002–2008 with K-line
 should work the same way, since the protocols are standard; if you try one, please open an
