@@ -6,6 +6,7 @@ export const ja: Dict = {
   nav: { diag: "診断", learn: "学習", recordings: "記録" },
   subtitle: "日産 / インフィニティ 2002–2008 · Kライン",
   demoBanner: "デモ: シミュレーター（架空のデータ）",
+  browserPreview: "ブラウザーでのプレビュー",
 
   modes: {
     title: "モード",

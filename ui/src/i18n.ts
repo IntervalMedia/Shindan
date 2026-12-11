@@ -9,6 +9,7 @@ const ru = {
   nav: { diag: "Диагностика", learn: "Обучение", recordings: "Записи" },
   subtitle: "Nissan / Infiniti 2002–2008 · K-line",
   demoBanner: "Демо: симулятор, данные выдуманные",
+  browserPreview: "предпросмотр в браузере",
 
   connectTitle: "Подключение",
   modes: {
@@ -789,6 +790,7 @@ const en: Dict = {
   nav: { diag: "Diagnostics", learn: "Learning", recordings: "Recordings" },
   subtitle: "Nissan / Infiniti 2002–2008 · K-line",
   demoBanner: "Demo: simulator, made-up data",
+  browserPreview: "browser preview",
 
   connectTitle: "Connect",
   modes: {

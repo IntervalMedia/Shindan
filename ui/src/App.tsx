@@ -61,6 +61,10 @@ export function App() {
   const { alarms, sound } = useAlarms();
   const [, setTick] = useState(0);
 
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   // Script errors go to the program log, so a problem at the car can be traced afterwards.
   useEffect(() => {
     if (!inTauri) return;
@@ -408,7 +412,7 @@ export function App() {
         </nav>
         <div className="spacer" />
         {conn?.simulated && <span className="preview-flag">{t.demoBanner}</span>}
-        {!inTauri && <span className="preview-flag browser">browser preview</span>}
+        {!inTauri && <span className="preview-flag browser">{t.browserPreview}</span>}
         <div className="lang">
           {LANGS.map((l) => (
             <button key={l.id} className={lang === l.id ? "active" : ""} onClick={() => changeLang(l.id)}>
